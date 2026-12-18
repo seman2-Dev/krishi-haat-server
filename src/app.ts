@@ -2,6 +2,7 @@ import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import type { Env } from './config/env.js';
+import { dbState } from './config/db.js';
 import { createCors } from './config/cors.js';
 
 import { createLogger } from './utils/logger.js';
@@ -28,7 +29,7 @@ export function createApp(env: Env): Express {
   app.get('/api/health', (_req, res) => {
     res.json({
       success: true,
-      data: { status: 'ok', service: 'krishihaat-server', env: env.NODE_ENV, time: new Date().toISOString() },
+      data: { status: 'ok', service: 'krishihaat-server', env: env.NODE_ENV, db: dbState(), time: new Date().toISOString() },
     });
   });
 
