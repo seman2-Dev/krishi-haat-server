@@ -41,4 +41,13 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ ...base, NODE_ENV: 'production', CORS_ORIGINS: 'http://localhost:3000' })).toThrow(/localhost/);
     expect(() => parseEnv({ ...base, NODE_ENV: 'development', SERVER_PUBLIC_URL: 'http://localhost:5000', CORS_ORIGINS: 'http://localhost:3000' })).not.toThrow();
   });
+
+  it('requires BETTER_AUTH_SECRET of at least 32 characters', () => {
+    expect(() => parseEnv({ ...base, BETTER_AUTH_SECRET: 'short' })).toThrow(/BETTER_AUTH_SECRET/);
+    expect(() => parseEnv({ ...base, BETTER_AUTH_SECRET: undefined })).toThrow(/BETTER_AUTH_SECRET/);
+  });
+  it('requires the Google credential pair together', () => {
+    expect(() => parseEnv({ ...base, GOOGLE_CLIENT_ID: 'id' })).toThrow(/GOOGLE_CLIENT/);
+    expect(() => parseEnv({ ...base, GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'sec' })).not.toThrow();
+  });
 });
