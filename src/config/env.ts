@@ -24,9 +24,19 @@ const schema = z
     CORS_ORIGINS: z.string().min(1).transform(csv),
     MONGODB_URI: z.string().min(1),
     MONGODB_DB: z.string().min(1).default('krishihaat'),
+    BETTER_AUTH_SECRET: z.string().min(32, 'BETTER_AUTH_SECRET must be at least 32 characters (generate with: openssl rand -base64 32)'),
+    /** Public URL of the AUTH origin. With the Next.js rewrite this is the CLIENT origin; defaults to SERVER_PUBLIC_URL. */
+    BETTER_AUTH_URL: z.string().url().optional(),
+    GOOGLE_CLIENT_ID: z.string().min(1).optional(),
+    GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
+    /** Set to 'false' to turn BetterAuth adapter transactions off (needed only for a standalone, non-replica-set MongoDB in local dev). */
+    AUTH_DB_TRANSACTIONS: z.enum(['true', 'false']).default('true'),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
   })
   .superRefine((env, ctx) => {
+    if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(env.GOOGLE_CLIENT_SECRET)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['GOOGLE_CLIENT_ID'], message: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together' });
+    }
     for (const o of env.CORS_ORIGINS) {
       let ok: boolean;
       try {

@@ -6,6 +6,7 @@ const base = {
   CLIENT_URL: 'https://app.example.com',
   CORS_ORIGINS: 'https://app.example.com, https://preview.example.com',
   MONGODB_URI: 'mongodb://x',
+  BETTER_AUTH_SECRET: 'x'.repeat(32),
 };
 
 describe('parseEnv', () => {
