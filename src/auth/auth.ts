@@ -117,6 +117,9 @@ export function createAuth(env: Env, database: DatabaseOption) {
     },
 
     advanced: {
+      // Explicit (BetterAuth silently skips origin/CSRF checks when NODE_ENV=test; we never want that implicit).
+      disableOriginCheck: false,
+      disableCSRFCheck: false,
       useSecureCookies: env.NODE_ENV === 'production',
       defaultCookieAttributes: { httpOnly: true, sameSite: 'lax', secure: env.NODE_ENV === 'production' },
     },

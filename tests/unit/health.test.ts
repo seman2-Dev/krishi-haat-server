@@ -1,9 +1,9 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { createApp } from '../../src/app.js';
-import { testEnv } from '../helpers.js';
+import { makeTestApp } from '../support/testApp.js';
 
-const app = createApp(testEnv());
+
+const { app } = makeTestApp();
 
 describe('GET /api/health', () => {
   it('returns ok with the standard success envelope', async () => {
