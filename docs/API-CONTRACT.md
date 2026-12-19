@@ -1,0 +1,211 @@
+# KrishiHaat — REST API Contract
+
+**Contract version: `0.1.1-draft`** (Phase 0 — no endpoint exists yet) · Canonical copy: `krishihaat-server/docs/API-CONTRACT.md`; synced copy in `krishihaat-client/docs/`. Any change bumps this version in **both** repos.
+
+Endpoints marked **➕** are not in the assignment's API tables but are required by its UI (PROJECT-SPEC §3a I-9). Everything else matches the assignment's Challenge 2 table.
+
+---
+
+## 1. Conventions
+
+| Item | Rule |
+|---|---|
+| Base URL | `${NEXT_PUBLIC_API_URL}` e.g. `https://<server>/api`. Auth endpoints are also reachable same-origin through the client rewrite (`/api/auth/*`). |
+| Format | JSON (`Content-Type: application/json`). Payment callbacks are `application/x-www-form-urlencoded` (SSLCommerz → server only). Upload is `multipart/form-data`. |
+| Auth | `Authorization: Bearer <JWT>` (JWT from BetterAuth `jwt` plugin). Identity (`email`, `id`) is taken **only** from the verified token. Request bodies containing `email`, `buyerEmail`, `operatorEmail`, `role`, `isVerified`, `totalAmount`, `availableKg` (where not allowed) are **rejected 400** (strict schemas). |
+| Success | `200/201` → `{ "success": true, ...resource keys }`. |
+| Lists | `{ success, <plural>: [...], total, page, limit, totalPages }` (mirrors the assignment's Challenge 3 snippet). |
+| Errors | `{ "success": false, "error": { "code": "STRING", "message": "human text", "details"?: [{ "path": "field", "message": "…" }] } }` |
+| IDs | 24-hex ObjectId strings; malformed → `400 INVALID_ID`. |
+| Dates | ISO-8601 UTC strings. Money: BDT numbers (≤ 2 dp). |
+| Rate limits | Global 300 req/15 min/IP; auth 20/15 min/IP; AI 10/min/user; upload 20/hour/user. `429 RATE_LIMITED` with `Retry-After`. |
+| Pagination | `page` (≥1, default 1, coerced), `limit` (default 9 for batches, 20 elsewhere, max 50). Server-side `skip/limit`. Sort always ends with `_id`. |
+
+### Status codes
+`400 VALIDATION_ERROR / INVALID_ID` · `401 UNAUTHORIZED` (missing/invalid/expired token) · `403 FORBIDDEN` (wrong role) · `403 OPERATOR_NOT_VERIFIED` · `404 NOT_FOUND` · `409 CONFLICT | CROP_IN_USE | BATCH_HAS_CONFIRMED_ORDERS | INVALID_STATUS_TRANSITION | BATCH_NOT_EDITABLE | SOLD_OUT | ORDER_NOT_RETRYABLE` · `422` not used · `429 RATE_LIMITED | AI_RATE_LIMITED` · `500 INTERNAL` · `502 AI_UNAVAILABLE` · `504 AI_TIMEOUT`.
+
+---
+
+## 2. Access matrix
+
+| Endpoint | Middleware chain | Role |
+|---|---|---|
+| `GET /api/health` | — | Public |
+| `/api/auth/*` (BetterAuth) | rate-limit | Public |
+| `GET /api/crops`, `GET /api/batches`, `GET /api/batches/:id` | — | Public |
+| `GET /api/users/me` ➕, `PATCH /api/users/me` ➕, `POST /api/uploads/image` ➕ | `verifyToken` | Any logged-in |
+| `POST /api/orders`, `GET /api/orders/my`, `GET /api/orders/:id` ➕, `GET /api/orders/by-tran/:tranId` ➕, `POST /api/orders/:id/retry-payment` ➕, `GET /api/payments/my`, `GET /api/user/stats` ➕ , `POST /api/ai/chat` | `verifyToken, verifyUser` | user |
+| `POST /api/batches`, `PATCH /api/batches/:id` | `verifyToken, verifyOperator(requireVerified)` | **verified** operator (create/update — as the assignment states) |
+| `DELETE /api/batches/:id`, `PATCH /api/batches/:id/status` | `verifyToken, verifyOperator` | operator, owner (verified or not — decision I-2) |
+| `GET /api/batches/:id/orders`, `GET /api/operator/stats`, `GET /api/operator/batches` ➕ | `verifyToken, verifyOperator` | operator (verified or not) |
+| `POST /api/ai/public-chat` ➕ | rate-limit only (per IP) | Public — general marketplace questions only (I-8) |
+| `POST /api/crops`, `PATCH /api/crops/:id`, `DELETE /api/crops/:id`, `GET /api/admin/crops` ➕, `GET /api/admin/users`, `PATCH /api/admin/users/:id/verify`, `GET /api/admin/batches`, `GET /api/admin/payments`, `GET /api/admin/stats` | `verifyToken, verifyAdmin` | admin |
+| `POST /api/payment/success\|fail\|cancel\|ipn` | none (gateway callback; validated server-to-server) | SSLCommerz |
+
+`verifyToken` → 401. `verifyUser/Operator/Admin` load the user by `req.user.email` from MongoDB → 403 if role mismatch; `OPERATOR_NOT_VERIFIED` (403) only on **create and update** of a batch. A user whose record no longer exists → 401.
+
+> **Admin accessing user/operator routes:** `verifyUser` is strict (admin → 403), matching "Only buyers can place orders".
+
+---
+
+## 3. Auth (BetterAuth, mounted at `/api/auth/*`)
+
+| Call | Purpose |
+|---|---|
+| `POST /api/auth/sign-up/email` | Register. Body `{ name, email, password, phone, district, role: 'user'\|'operator', farmName? (required if operator), address? }`. Server pre-validates (password ≥6, upper+lower; district ∈ 64; operator ⇒ farmName); any `role` other than `operator` → saved as `user`; `isVerified` forced `false`. |
+| `POST /api/auth/sign-in/email` | `{ email, password }` → session. Wrong credentials → 401 (client shows toast). |
+| `POST /api/auth/sign-in/social` | `{ provider:'google', callbackURL }` → redirect to Google; returns to `/api/auth/callback/google`. New Google user ⇒ role `user`. |
+| `POST /api/auth/sign-out`, `GET /api/auth/get-session` | Session lifecycle. |
+| `GET /api/auth/token` | Returns `{ token }` (JWT, short-lived) for the signed-in session. Client caches until near `exp`. |
+| `GET /api/auth/jwks` | Public keys (used by the server's own verification). |
+| ✖ `POST /api/auth/update-user`, `change-email` | **Disabled (404)** to prevent role escalation; use `PATCH /api/users/me`. |
+
+JWT claims: `{ sub, email, iat, exp, iss, aud }`. **Role is not a claim.**
+
+---
+
+## 4. Users ➕
+
+**`GET /api/users/me`** → `{ success, user:{ id, name, email, image, role, phone, district, address, farmName, isVerified, createdAt } }`. Client uses this as the role source for guards and nav.
+
+**`PATCH /api/users/me`** body (all optional, strict): `{ name, image, phone, district, address, farmName }` (`farmName` only if role = operator, else ignored/400). → `{ success, user }`. `email`, `role`, `isVerified` → 400.
+
+**`POST /api/uploads/image`** ➕ multipart `file` (jpeg/png/webp, ≤ 2 MB, magic-byte checked) → `{ success, url }` (server forwards to ImgBB with the server-held key). Alternative: clients may send any https image URL directly in `image` fields.
+
+---
+
+## 5. Crops
+
+**`GET /api/crops`** (public, **active crops only**) query: `category`, `search`, `page`, `limit` (default 20, max 100 for dropdowns). → `{ success, crops:[{ id, name, category, image, season, description, isActive, createdAt }], total, page, limit, totalPages }`.
+
+**➕ `GET /api/admin/crops`** (admin) same query plus `status=all|active|inactive` (default `all`); each crop includes `batchCount` so the UI can disable Delete and suggest Deactivate.
+
+**`POST /api/crops`** (admin) `{ name, category, image, season, description, isActive? }` → `201 { crop }`; duplicate name → `409 CONFLICT`.
+**`PATCH /api/crops/:id`** (admin) partial incl. `isActive` (activate/deactivate) → `{ crop }`.
+**`DELETE /api/crops/:id`** (admin) → `200 { success:true }` or `409 CROP_IN_USE` ("used by N batches — deactivate instead").
+
+---
+
+## 6. Batches
+
+Public projection (`Batch`): `{ id, cropId, cropName, category, title, description, image, district, harvestDate, totalKg, availableKg, soldKg, pricePerKg, minOrderKg, deliveryCharge, status, isSoldOut, canOrder, orderBlockReason?, operatorName, farmName, createdAt }`.
+`operatorEmail` is **not** exposed publicly (privacy); operator/admin views include it. `canOrder`/`orderBlockReason` (`SOLD_OUT | NOT_OPEN | HARVEST_DATE_PASSED`) are computed by the server so every client agrees.
+
+### `GET /api/batches` (public) — Challenges 1 & 3
+Query: `search` (title **or** crop name, case-insensitive substring, ≤100 chars, regex-escaped), `category` (enum), `district` (one of 64), `sort` ∈ `latest`(default) `price-asc` `price-desc` `harvest-asc`, `page`, `limit` (default **9**, max 50), `inStock=true` (home page: only `availableKg>0`).
+Always filtered to `status:'open'`. Example: `GET /api/batches?search=mango&category=Fruit&district=Rajshahi&sort=price-asc&page=2`
+→ `{ success, batches:[Batch], total, page, limit, totalPages }`. `totalPages = ceil(total/limit)` exactly as in the assignment snippet (it is `0` when nothing matches; the client treats that as the empty state). Page beyond range → empty `batches` with correct `total`.
+
+### `GET /api/batches/:id` (public)
+→ `{ success, batch }` for **any status** (so a dispatched/delivered batch link still resolves with an informative state). Unknown/invalid id → `404 NOT_FOUND` (client renders the Not Found page).
+
+### `POST /api/batches` (verified operator)
+Body (strict): `{ cropId, title, description, image, district, harvestDate (`YYYY-MM-DD`, must be after today in Asia/Dhaka), totalKg, pricePerKg, minOrderKg, deliveryCharge }`. Server copies `cropName`, `category` from the crop (must be `isActive`) and `operatorName/Email/farmName` from the authenticated operator; sets `status:'open'`, `availableKg=totalKg`. → `201 { batch }`. Unverified → `403 OPERATOR_NOT_VERIFIED`; inactive crop → `400`.
+
+### `PATCH /api/batches/:id` (verified operator, owner)
+Partial editable fields (not `status`, `cropId`*, `availableKg`). Allowed **only while `open`** (`409 BATCH_NOT_EDITABLE`). `totalKg` cannot go below sold kg (`400` with `soldKg` in details). Atomic pipeline update keeps `availableKg = totalKg − sold`. *Changing crop is not allowed; create a new batch.* → `{ batch }`. Not owner → `403 FORBIDDEN` (batch existence is public, so there is nothing to hide). Order and payment records, which are private, return `404` to non-owners instead.
+
+### `DELETE /api/batches/:id` (operator, owner — verification not required; I-2)
+Only if **no confirmed/dispatched/delivered orders** (`409 BATCH_HAS_CONFIRMED_ORDERS`). Unpaid pending/failed orders are marked `cancelled` first. → `{ success:true }`.
+
+### `PATCH /api/batches/:id/status` (operator, owner — verification not required; I-2)
+Body `{ status: 'dispatched' | 'delivered' | 'cancelled' }`. Transition table in PROJECT-SPEC §2; invalid → `409 INVALID_STATUS_TRANSITION`. Executed in a transaction with the order updates. → `{ batch, affectedOrders: n }`.
+
+### `GET /api/batches/:id/orders` (operator, owner — non-owner `403`)
+→ `{ success, batch:{ id,title,status,totalKg,availableKg }, summary:{ totalOrders, kgSold, kgLeft, revenue }, orders:[{ id, buyerName, buyerPhone, deliveryDistrict, deliveryAddress, quantityKg, totalAmount, status, paymentStatus, createdAt }] }` (paginated: `page`, `limit`). Buyer **email is withheld** from the operator list (not required by the assignment); phone/address are required for delivery.
+
+### ➕ `GET /api/operator/batches` (operator)
+Query `status`, `page`, `limit` → `{ batches:[…incl. soldKg, operatorEmail], total, … }` for the authenticated operator only.
+
+### `GET /api/operator/stats` (operator)
+→ `{ success, stats:{ totalBatches, openBatches, totalKgSold, totalRevenue, refundPendingAmount }, isVerified }` (aggregation).
+
+---
+
+## 7. Orders & payments
+
+### `POST /api/orders` (user)
+Body (strict): `{ batchId, quantityKg, buyerPhone, deliveryAddress, deliveryDistrict }`. Server checks: batch exists & `open`, harvest date **not passed in Asia/Dhaka** (ordering open through the whole harvest date; error `HARVEST_DATE_PASSED`), `availableKg>0`, `quantityKg` integer `≥ minOrderKg` and `≤ availableKg`; computes `totalAmount`; creates order (`pending/unpaid`, unique `tranId`); calls SSLCommerz init.
+→ `201 { success, order:{ id, tranId, totalAmount, … }, gatewayUrl }`.
+Errors: `409 SOLD_OUT`, `400 VALIDATION_ERROR` (details carry `minOrderKg`, `availableKg`), `502 PAYMENT_GATEWAY_ERROR` (order is marked `failed`, not left pending).
+
+### ➕ `POST /api/orders/:id/retry-payment` (user, owner)
+Allowed for `pending|failed` + `unpaid`, batch still orderable; re-validates quantity; rotates `tranId`, resets status `pending`, re-inits. → `{ order, gatewayUrl }`; else `409 ORDER_NOT_RETRYABLE`.
+
+### `GET /api/orders/my` (user)
+Query `status` ∈ `confirmed|dispatched|delivered|cancelled|failed|pending`, `page`, `limit`. → `{ orders:[Order], total, … }`. Only the caller's orders.
+
+### ➕ `GET /api/orders/:id`, `GET /api/orders/by-tran/:tranId` (user, owner)
+→ `{ order }` (not-owner → `404`). Used by `/payment/success|fail|cancel` to render **server truth**.
+
+### ➕ `GET /api/user/stats` (user)
+→ `{ stats:{ totalOrders, activeOrders, totalKg, totalSpent } }`.
+
+### `GET /api/payments/my` (user)
+Query `status`, `page`, `limit` → `{ payments:[{ id, orderId, batchId, cropName, batchTitle?, tranId, amount, currency, cardType, status, createdAt }], total, … }`.
+
+### Gateway callbacks (server ← SSLCommerz)
+`POST /api/payment/success` (form: `tran_id`, `val_id`, `amount`, `card_type`, …) → validate via Validation API; finalize per ARCHITECTURE §6.2 → **`303 ${CLIENT_URL}/payment/success?tranId=…`**.
+`POST /api/payment/fail` → conditional order `failed` + FAILED payment → `303 …/payment/fail?tranId=…`.
+`POST /api/payment/cancel` → conditional order `failed` + CANCELLED payment → `303 …/payment/cancel?tranId=…`.
+`POST /api/payment/ipn` → same finalize path; always `200`.
+All idempotent; unknown `tran_id` → redirect to `/payment/fail` without leaking details.
+
+**Order outcome the client must render** (from `GET /api/orders/by-tran/:tranId`):
+| order.status / paymentStatus | Message |
+|---|---|
+| `confirmed` / `paid` | Success with batch, kg, amount, transaction ID, **My Orders** button |
+| `cancelled` / `refund_pending` | "Your payment was received, but this batch just sold out. Your order is cancelled and a **refund is pending**." |
+| `failed` / `unpaid` | "Nothing was charged." + **Back to batch** |
+| `pending` | "Confirming your payment…" (poll ≤ 10 s, then show "check My Orders") |
+
+---
+
+## 8. Admin
+
+**`GET /api/admin/users`** query `role`, `search`, `page`, `limit` → `{ users:[{ id,name,email,image,role,district,farmName,isVerified,createdAt }], total, … }`.
+**`PATCH /api/admin/users/:id/verify`** body `{ isVerified: boolean }`; target must be an operator (`409` otherwise); cannot target self/admin. → `{ user }`.
+**`GET /api/admin/batches`** query `status`, `search`, `page`, `limit` → batches incl. `operatorEmail`, `farmName`, `soldKg`.
+**`GET /api/admin/payments`** query `status`, `page`, `limit` → `{ payments:[{ id, tranId, buyerEmail, operatorEmail, cropName, amount, cardType, status, createdAt }], total, …, totalValidRevenue }`.
+**`GET /api/admin/stats`** → `{ stats:{ accounts:{ total, user, operator, admin, operatorsPendingVerification }, totalBatches, totalRevenue, refundPendingAmount }, chart:{ type:'revenueByCategory', data:[{ category, revenue, orders }] } }`. `accounts.total` = every registered account (no deletion or suspension exists). `totalRevenue` = sum of VALID payments (I-11).
+
+---
+
+## 9. AI (decision I-8)
+
+Two endpoints, one service. The assignment's table row `POST /api/ai/… (buyer features) → verifyToken, verifyUser` stays exactly as written; public access is a separate additive endpoint.
+
+**`POST /api/ai/chat`** (`verifyToken, verifyUser`) body `{ message: string(1–500), history?: [{ role:'user'|'assistant', text: string(≤500) }] (≤6) }` → `{ success, reply, recommendations:[Batch] }`.
+**➕ `POST /api/ai/public-chat`** (no auth, per-IP limit) same body but `message ≤ 300`, `history ≤ 4`. Grounded only in public open-batch/crop data. Questions about orders, payments or accounts get a fixed "please log in and open My Orders" reply and **no private data is ever put in any prompt** (v1 sends none at all).
+Recommendations are re-read from MongoDB; unknown ids from the model are dropped.
+Errors: `400` validation, `429 AI_RATE_LIMITED`, `504 AI_TIMEOUT`, `502 AI_UNAVAILABLE`, `503 AI_DISABLED` (public kill switch `AI_PUBLIC_ENABLED=false`).
+
+---
+
+## 10. Date & time rules (decision I-14)
+
+All calendar rules use the IANA zone **Asia/Dhaka**. `harvestDate` is a calendar day (`YYYY-MM-DD`). Create/edit require it to be **after today**; `canOrder` and `POST /orders` / `retry-payment` allow ordering **through the end of the harvest day** and return `409 HARVEST_DATE_PASSED` afterwards. API responses include `orderClosesAt` (ISO instant of the end of the harvest day) so clients never compute it themselves.
+
+---
+
+## 11. Health
+
+`GET /api/health` → `{ success:true, status:'ok', db:'up'|'down', time }` (no secrets, no versions of internals).
+
+---
+
+## 12. Client ↔ server routing contract
+
+| Client route | Calls |
+|---|---|
+| `/` | `GET /batches?limit=6&sort=latest&inStock=true`, `GET /crops?active=true` |
+| `/batches` | `GET /batches` with URL params |
+| `/batches/[id]` | `GET /batches/:id`; pre-order → `POST /orders` |
+| `/payment/*` | `GET /orders/by-tran/:tranId` |
+| `/dashboard/user*` | `/user/stats`, `/orders/my`, `/payments/my`, `/orders/:id/retry-payment` |
+| `/dashboard/operator*` | `/operator/stats`, `/operator/batches`, `/batches` (POST/PATCH/DELETE/status), `/batches/:id/orders`, `/crops?active=true` |
+| `/dashboard/admin*` | `/admin/*` (incl. `/admin/crops`), `/crops` POST/PATCH/DELETE |
+| `/dashboard/profile` | `/users/me`, `/uploads/image` |
+| `/assistant` | `/ai/public-chat` (logged out) · `/ai/chat` (buyer) |
+
+Callback URLs the server redirects to: `${CLIENT_URL}/payment/success|fail|cancel`.
