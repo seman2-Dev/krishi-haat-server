@@ -1,22 +1,24 @@
 # HANDOFF (server -> client and -> you)
 
-**Checkpoint:** Phase 1 (backend foundation) — server only. Client not started. Nothing deployed.
+**Checkpoint:** Phase 2 (authentication + authorization) — server only. Client not started. Nothing deployed.
 
-## What exists
-- Express 5 + TS app factory (`src/app.ts`), `server.ts` (listen), zod env validation, CORS allow-list, helmet, pino, error envelope.
-- `GET /api/health` (only endpoint). Standard envelopes: success `{ success:true, data }`, error `{ success:false, error:{ code, message, details? } }`.
-- Five Mongoose models + indexes, Asia/Dhaka date rules (`utils/dhakaDate.ts`), integer-paisa pricing (`utils/pricing.ts`).
-- CI workflow with a MongoDB replica set (not yet run anywhere).
+## What exists now (on top of Phase 1)
+- BetterAuth (`src/auth/auth.ts`): email+password, optional Google, `bearer` + `jwt` plugins, `users` collection, additional fields, anti-escalation hooks, update-user/change-email/delete-user disabled.
+- JWT verification (`src/auth/tokenVerifier.ts`, jose, EdDSA/ES256/RS256 allow-list, iss/aud/exp, JWKS refresh on unknown kid).
+- Middlewares (`src/middlewares/auth.ts`): `verifyToken` (401), `verifyUser`, `verifyOperator({requireVerified})`, `verifyAdmin` (403); role/verification read from the DB each request.
+- `GET/PATCH /api/users/me`, auth rate limit, `npm run bootstrap-admin`.
+- Branch **`poc/hosting`** (throw-away): Vercel entry + POC routes + static origin page. Instructions: `docs/VERCEL-POC.md`.
 
-## API contract status for the client
-`docs/API-CONTRACT.md` (v0.1.1-draft) is NOT yet stable: auth endpoints depend on the Phase 2 BetterAuth runtime checks. The client must not start until Phase 2 verifies auth and the contract is frozen (as agreed).
+## API contract for the client
+Addendum at the end of `docs/API-CONTRACT.md` is implemented. The contract stays `draft` until Phase 3 adds the crop/batch endpoints; **no client work starts yet** (your instruction).
 
-## Evidence summary (see docs/TESTING.md)
-- LOCAL-VERIFIED: typecheck, lint, 40 unit tests, build, secret scan.
-- WRITTEN, UNVERIFIED: 5 integration tests (replica-set transaction, unique indexes) — need a GitHub Actions run.
-- BetterAuth document shape: read from source only (docs/BETTERAUTH-SPIKE.md).
-- Hosting proof-of-concept (Vercel): NOT started; requires you to deploy and paste results.
+## Evidence summary (docs/TESTING.md)
+- LOCAL-VERIFIED: typecheck, lint, build, pure unit tests, 10 jose token tests, secret scan.
+- LOCAL-RUNTIME (BetterAuth **in-memory adapter**, not MongoDB): sign-up/sign-in, role escalation attempts, JWT claims, cookies, disabled endpoints, origin check, rate limit, role matrix, users/me, bootstrap-admin.
+- WRITTEN, UNVERIFIED: all tests in `tests/integration/` (MongoDB adapter, ObjectId, `users` mapping, cookies on the real adapter, models/indexes, transaction rollback). **BetterAuth integration is NOT marked verified.** Transactions/concurrency stay unverified until GitHub Actions passes.
+- NOT RUN: Vercel POC (needs your deploy + pasted results). **No Vercel compatibility claim is made.**
 
-## Needs from you (Phase 1 gate)
-1. Review the checkpoint ZIP; push it to an empty GitHub repo (docs: GITHUB-SETUP.md) if you want CI to run, then paste the Actions result for the integration tests.
-2. Approve Phase 2, and say whether to do the Vercel POC before or alongside it (the roadmap places the POC as a Phase 1 gate).
+## Needs from you (Phase 2 gate)
+1. Push the ZIP to an empty GitHub repo (all branches) so CI runs; paste the Actions result (especially `tests/integration/*`).
+2. Run the Vercel POC (`docs/VERCEL-POC.md`) and paste results (optional timing: before Phase 3 is ideal).
+3. Review, then approve Phase 3 (crops + batches API, search/sort/pagination).

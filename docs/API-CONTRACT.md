@@ -209,3 +209,16 @@ All calendar rules use the IANA zone **Asia/Dhaka**. `harvestDate` is a calendar
 | `/assistant` | `/ai/public-chat` (logged out) · `/ai/chat` (buyer) |
 
 Callback URLs the server redirects to: `${CLIENT_URL}/payment/success|fail|cancel`.
+
+---
+
+## Addendum (Phase 2, implemented and locally tested — contract still `draft` until Phase 3)
+
+**Auth endpoints (BetterAuth, mounted at `/api/auth/*`, rate-limited):** `POST /sign-up/email`, `POST /sign-in/email`, `POST /sign-out`, `GET /get-session`, `GET /token`, `GET /jwks`, `POST /change-password`. **Disabled (404):** `/update-user`, `/change-email`, `/delete-user`.
+- Sign-up body: `name, email, password, phone, district` required; optional `role` (`user`|`operator`; anything else, including `admin`, is stored as `user`), `farmName` (required when role is `operator`), `address`, `image`. `isVerified` is never accepted (always `false`).
+- Sign-up/sign-in return the session token in the **`set-auth-token` response header** and a session cookie. `GET /api/auth/token` (cookie or `Authorization: Bearer <session token>`) returns `{ token }`, a 15-minute EdDSA JWT. Claims: `sub` (= `users._id`), `email`, `iss`, `aud` (`krishihaat-api`), `iat`, `exp`. **There is no role claim.**
+- BetterAuth's own errors keep BetterAuth's shape `{ message, code }`. Errors from this API's routes use `{ success:false, error:{ code, message, details? } }`. Rate limiting returns `429` with `error.code = "RATE_LIMITED"`.
+- API calls send `Authorization: Bearer <JWT>`. Missing/invalid/expired -> `401 UNAUTHORIZED`; wrong role -> `403 FORBIDDEN`; unverified operator on create/update -> `403 OPERATOR_NOT_VERIFIED`; token for a deleted account -> `401`.
+
+**`GET /api/users/me`** -> `200 { success:true, user:{ id, name, email, image, role, phone, district, address, farmName, isVerified, createdAt } }`.
+**`PATCH /api/users/me`** body (all optional, **strict**: unknown keys such as `role`, `isVerified`, `email`, `id` -> `400`): `name`, `image` (https URL or empty), `phone` (Bangladesh mobile), `district` (one of 64), `address`, `farmName` (operators only; buyers get `400`). Returns the updated `user`.

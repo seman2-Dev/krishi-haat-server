@@ -6,7 +6,7 @@ Source: `Assignment-10_CAT_0008.docx` (all 14 pages) + Master Project Instructio
 
 **Traceability:** each row runs **Requirement → Implemented in → Test(s) → Status**. *Implemented in* and *Test(s)* are blank in Phase 0 and are filled in the same commit that implements the row (file/module path and test name or CI run link). *Verified by* is the **planned** verification method. A row is ✅ only when both columns are filled and the test has actually passed (or, for live/sandbox items, when you have pasted evidence).
 
-**Status:** ☐ not started · 🟡 in progress · ✅ done and evidenced. Nothing is ✅ in Phase 0.
+**Status:** ☐ not started · 🟡 in progress · ✅ done and evidenced. ✅ is used for a row only when its evidence level is stated in the Test(s) cell (LOCAL = ran in the build workspace). Anything that depends on a real MongoDB, Atlas, Vercel or another external service is shown as 🟡 and labelled UNVERIFIED until that evidence exists.
 
 **Side:** S server · C client · B both. **Phase:** IMPLEMENTATION-ROADMAP. **Source:** A· assignment section, M§ master instructions.
 
@@ -46,8 +46,8 @@ _From “Logical Data Design & Database Architecture”._
 | ID | Requirement | Source | Side | Phase | Verified by (planned) | Implemented in | Test(s) | Status |
 |---|---|---|---|---|---|---|---|---|
 | D-01 | Exactly 5 application collections: users, crops, batches, orders, payments (BetterAuth's session/account/verification/jwks allowed, not counted) | A·Data; M§5 | S | 1 | collection-list test | src/models.ts (5 models) | tests/unit/models.test.ts "collections" (LOCAL-VERIFIED); BetterAuth collections not yet added | 🟡 |
-| D-02 | BetterAuth's user collection **is** `users`; extra fields via `additionalFields`; no duplicate user collection | A·Data; M§5 | S | 1–2 | spike + test | docs/BETTERAUTH-SPIKE.md; User model maps `users` | source-reading only; runtime proof in Phase 2 (CI) | 🟡 |
-| D-03 | `users` fields: _id, name, email, image, role (default user), phone, district (64), address, farmName, isVerified (default false), createdAt | A·Data | S | 1–2 | model/API tests | src/modules/user/user.model.ts | tests/unit/models.test.ts (LOCAL-VERIFIED); BetterAuth adapter shape unverified | 🟡 |
+| D-02 | BetterAuth's user collection **is** `users`; extra fields via `additionalFields`; no duplicate user collection | A·Data; M§5 | S | 1–2 | spike + test | docs/BETTERAUTH-SPIKE.md; User model maps `users`; auth.ts user.modelName | Memory adapter honours modelName "users" (LOCAL); Mongo single-collection check: integration test WRITTEN, UNVERIFIED | 🟡 |
+| D-03 | `users` fields: _id, name, email, image, role (default user), phone, district (64), address, farmName, isVerified (default false), createdAt | A·Data | S | 1–2 | model/API tests | src/modules/user/user.model.ts + auth additionalFields | LOCAL model tests; Mongo mapping/ObjectId: integration WRITTEN, UNVERIFIED | 🟡 |
 | D-04 | `crops` fields: _id, name (unique), category (6-value enum), image, season, description, isActive (default true), createdAt | A·Data | S | 1 | model tests | src/modules/crop/crop.model.ts | unit (LOCAL-VERIFIED); unique-name index: tests/integration (WRITTEN, UNVERIFIED) | 🟡 |
 | D-05 | `batches` fields: _id, cropId, cropName, category, title, description, image, district, harvestDate, totalKg, availableKg, pricePerKg, minOrderKg, deliveryCharge, status (default open), operatorName, operatorEmail, farmName, createdAt | A·Data | S | 1 | model tests | src/modules/batch/batch.model.ts | tests/unit/models.test.ts Batch (LOCAL-VERIFIED) | ✅ |
 | D-06 | `orders` fields: _id, batchId, batchTitle, cropName, image, harvestDate, operatorEmail, farmName, buyerName, buyerEmail, buyerPhone, deliveryAddress, deliveryDistrict, quantityKg, pricePerKg, deliveryCharge, totalAmount, status (default pending), paymentStatus (default unpaid), tranId, createdAt | A·Data | S | 1 | model tests | src/modules/order/order.model.ts | unit (LOCAL-VERIFIED); unique tranId: integration (WRITTEN, UNVERIFIED) | 🟡 |
@@ -96,21 +96,21 @@ _From “Authentication System” and Master §6._
 
 | ID | Requirement | Source | Side | Phase | Verified by (planned) | Implemented in | Test(s) | Status |
 |---|---|---|---|---|---|---|---|---|
-| A-01 | BetterAuth + MongoDB adapter; role, phone, district, address, farmName, isVerified as additional fields; role default user, isVerified default false | A·Auth | S | 2 | API test |  |  | ☐ |
-| A-02 | Register fields: Full Name, Email, Password, Phone, District (64-dropdown), Account Type (User/Operator) | A·Auth | B | 2,5 | form + API test |  |  | ☐ |
-| A-03 | Operator ⇒ extra required Farm/Group Name field | A·Auth | B | 2,5 | form + API test |  |  | ☐ |
-| A-04 | Admin cannot be chosen; server saves `user` for anything other than user/operator | A·Auth | B | 2 | escalation test |  |  | ☐ |
-| A-05 | Password: ≥6 chars, ≥1 uppercase, ≥1 lowercase; errors shown under the field | A·Auth | B | 2,5 | unit + component test |  |  | ☐ |
+| A-01 | BetterAuth + MongoDB adapter; role, phone, district, address, farmName, isVerified as additional fields; role default user, isVerified default false | A·Auth | S | 2 | API test | src/auth/auth.ts, src/auth/mongoDatabase.ts | LOCAL runtime on BetterAuth in-memory adapter: tests/unit/auth.runtime.test.ts. MongoDB adapter: tests/integration/auth.mongo.integration.test.ts WRITTEN, UNVERIFIED (needs CI) | 🟡 |
+| A-02 | Register fields: Full Name, Email, Password, Phone, District (64-dropdown), Account Type (User/Operator) | A·Auth | B | 2,5 | form + API test | src/auth/validation.ts (signUpSchema), auth.ts before-hook | LOCAL runtime: auth.runtime.test.ts "sign-up validation" (server side). Register UI pending (Phase 5) | 🟡 |
+| A-03 | Operator ⇒ extra required Farm/Group Name field | A·Auth | B | 2,5 | form + API test | validation.ts superRefine (farmName for operator) | LOCAL: auth.runtime.test.ts "rejects an operator without farmName". UI pending | 🟡 |
+| A-04 | Admin cannot be chosen; server saves `user` for anything other than user/operator | A·Auth | B | 2 | escalation test | auth.ts databaseHooks.user.create.before + coerceSignUpRole | LOCAL runtime: 4 escalation tests in auth.runtime.test.ts, bootstrapAdmin.test.ts | ✅ |
+| A-05 | Password: ≥6 chars, ≥1 uppercase, ≥1 lowercase; errors shown under the field | A·Auth | B | 2,5 | unit + component test | validation.ts passwordSchema (sign-up, change-password) | LOCAL: auth.runtime.test.ts (server). Field-level UI errors pending | 🟡 |
 | A-06 | Register: success toast → send to dashboard; error toast on failure (e.g. email exists) | A·Auth | C | 5 | component test |  |  | ☐ |
 | A-07 | Login (email/password) with validation and error toast for wrong credentials | A·Auth | C | 5 | component test |  |  | ☐ |
-| A-08 | Google login via BetterAuth; Google users get role `user` | A·Auth | B | 2,5,11 | hook test + live check |  |  | ☐ |
+| A-08 | Google login via BetterAuth; Google users get role `user` | A·Auth | B | 2,5,11 | hook test + live check | auth.ts socialProviders.google (only if env pair set) | Google flow NOT tested (needs live Google). Non-email create path forced to role user: LOCAL test | 🟡 |
 | A-09 | After login go to the page originally requested, else own dashboard | A·Auth | C | 5 | test (`next` sanitiser) |  |  | ☐ |
 | A-10 | New operator can log in; dashboard shows banner “Your account is waiting for admin verification. You can create batches after you are verified.” | A·Auth | C | 6 | component test |  |  | ☐ |
 | A-11 | Add Batch page blocked until isVerified is true | A·Auth | B | 3,6 | API + UI test |  |  | ☐ |
-| A-12 | Roles user/operator/admin implemented | M§6 | B | 2 | role matrix |  |  | ☐ |
-| A-13 | JWT token handling; verifyToken/verifyUser/verifyOperator/verifyAdmin; proper 401 vs 403 | M§6 | S | 2 | role matrix |  |  | ☐ |
-| A-14 | Ownership enforced from authenticated identity, never an email in the request | M§6; A·Ch2 | S | 2–3 | IDOR tests |  |  | ☐ |
-| A-15 | Exact BetterAuth/JWT architecture resolved; no duplicate auth systems | M§6 | B | 2 | spikes + ARCHITECTURE §4 |  |  | ☐ |
+| A-12 | Roles user/operator/admin implemented | M§6 | B | 2 | role matrix | role in users; middlewares/auth.ts | LOCAL: middlewares.test.ts role matrix. Role UIs pending | 🟡 |
+| A-13 | JWT token handling; verifyToken/verifyUser/verifyOperator/verifyAdmin; proper 401 vs 403 | M§6 | S | 2 | role matrix | src/auth/tokenVerifier.ts, src/middlewares/auth.ts | LOCAL: tokenVerifier.test.ts (10 jose tests), middlewares.test.ts (role matrix, 401 vs 403, DB-read role). Mongo-adapter path UNVERIFIED | ✅ |
+| A-14 | Ownership enforced from authenticated identity, never an email in the request | M§6; A·Ch2 | S | 2–3 | IDOR tests | req.user from verified token; users.routes uses req.account.email | LOCAL: users.me.test.ts ("only ever edits the caller"). Batch/order ownership pending (Phases 3-6) | 🟡 |
+| A-15 | Exact BetterAuth/JWT architecture resolved; no duplicate auth systems | M§6 | B | 2 | spikes + ARCHITECTURE §4 | Option A: BetterAuth + /token JWT + jose verify; no second auth system | LOCAL runtime OK on memory adapter. Client rewrite/cookies, Mongo adapter, Vercel hosting: UNVERIFIED (POC + CI) | 🟡 |
 
 ## E. Home page
 
@@ -173,7 +173,7 @@ _From “Dashboard Layout”, User/Operator/Admin dashboards and Profile._
 | AD-04 | /admin/users: table (photo, name, email, role, district, joined, operator verification); role filter; Verify/Unverify operator | A·Dash | B | 3,6 | API + UI test |  |  | ☐ |
 | AD-05 | /admin/batches: read-only table (operator, crop, harvest date, sold/total, status) + status filter | A·Dash | B | 3,6 | API + UI test |  |  | ☐ |
 | AD-06 | /admin/transactions: table (tranId, buyer, operator, crop, amount, method, status, date) + status filter + total valid revenue above | A·Dash | B | 3,6 | API + UI test |  |  | ☐ |
-| P-01 | /dashboard/profile: view and update Name, Photo, Phone, District, Address (+ Farm Name for operators); Email & Role read-only | A·Dash | B | 2,6 | API + UI test |  |  | ☐ |
+| P-01 | /dashboard/profile: view and update Name, Photo, Phone, District, Address (+ Farm Name for operators); Email & Role read-only | A·Dash | B | 2,6 | API + UI test | GET/PATCH /api/users/me (field whitelist) | LOCAL: users.me.test.ts (server). Profile page pending (Phase 6) | 🟡 |
 | P-02 | After saving, new name/photo appear in navbar and top bar without logout | A·Dash | C | 6 | component test |  |  | ☐ |
 
 ## H. SSLCommerz payment (sandbox)
@@ -260,10 +260,10 @@ _From “Challenge Part”._
 | C1-05 | Filters kept in URL search params (useSearchParams + router.push); reload preserves results | A·Ch1 | C | 9 | Playwright reload test |  |  | ☐ |
 | C1-06 | API: `GET /api/batches?search=mango&category=Fruit&district=Rajshahi&sort=price-asc`; query built in batch service | A·Ch1 | S | 3,9 | API test |  |  | ☐ |
 | C2-01 | Client obtains JWT after login and sends `Authorization: Bearer <token>` on every protected request | A·Ch2 | C | 4,9 | test |  |  | ☐ |
-| C2-02 | `verifyToken`: verifies token, puts email on req.user; none/invalid ⇒ 401 | A·Ch2 | S | 2,9 | negative-token tests |  |  | ☐ |
-| C2-03 | `verifyUser`, `verifyOperator`, `verifyAdmin`: look up user by req.user.email, check role; mismatch ⇒ 403 | A·Ch2 | S | 2,9 | role matrix |  |  | ☐ |
-| C2-04 | Creating/changing a batch also needs a **verified** operator ↳ I-2: enforced on create + update (PATCH); delete/status/orders need operator role only | A·Ch2 | S | 2–3,9 | API test |  |  | ☐ |
-| C2-05 | Data filtered by req.user.email from token, never URL/body email | A·Ch2 | S | 2–3,9 | IDOR tests |  |  | ☐ |
+| C2-02 | `verifyToken`: verifies token, puts email on req.user; none/invalid ⇒ 401 | A·Ch2 | S | 2,9 | negative-token tests | src/middlewares/auth.ts verifyToken | LOCAL: middlewares.test.ts, tokenVerifier.test.ts | ✅ |
+| C2-03 | `verifyUser`, `verifyOperator`, `verifyAdmin`: look up user by req.user.email, check role; mismatch ⇒ 403 | A·Ch2 | S | 2,9 | role matrix | src/middlewares/auth.ts verifyUser/Operator/Admin | LOCAL: middlewares.test.ts role matrix (5 probes x 5 actors) | ✅ |
+| C2-04 | Creating/changing a batch also needs a **verified** operator ↳ I-2: enforced on create + update (PATCH); delete/status/orders need operator role only | A·Ch2 | S | 2–3,9 | API test | verifyOperator({requireVerified}) | LOCAL: middleware semantics tested (OPERATOR_NOT_VERIFIED; I-2). Applied to batch routes in Phase 3 | 🟡 |
+| C2-05 | Data filtered by req.user.email from token, never URL/body email | A·Ch2 | S | 2–3,9 | IDOR tests | req.user/req.account from token | LOCAL: users.me.test.ts. Applied to data routes in Phases 3-9 | 🟡 |
 | C2-06 | Middleware assignment matches the assignment's API table exactly (user / operator / admin / public groups) | A·Ch2 | S | 2–3,9 | role matrix vs API-CONTRACT §2 |  |  | ☐ |
 | C3-01 | 9 batches per page | A·Ch3 | B | 3,9 | API + UI test |  |  | ☐ |
 | C3-02 | Previous/Next buttons and page numbers | A·Ch3 | C | 9 | component test |  |  | ☐ |
@@ -294,7 +294,7 @@ _From “Tech Stack” and Master §2._
 | ID | Requirement | Source | Side | Phase | Verified by (planned) | Implemented in | Test(s) | Status |
 |---|---|---|---|---|---|---|---|---|
 | T-01 | Client: Next.js App Router, React, TypeScript, Tailwind, shadcn/ui, Framer Motion, Recharts, Lucide, Sonner, React Hook Form, Zod | A·Stack; M§2 | C | 4 | package.json review |  |  | ☐ |
-| T-02 | Server: Node, Express (modular), TypeScript, MongoDB Atlas + Mongoose, BetterAuth (Mongo adapter), JWT, Gemini, SSLCommerz sandbox | A·Stack; M§2 | S | 1 | package.json review | package.json (Express 5, TS, Mongoose) | BetterAuth/Gemini/SSLCommerz pending | 🟡 |
+| T-02 | Server: Node, Express (modular), TypeScript, MongoDB Atlas + Mongoose, BetterAuth (Mongo adapter), JWT, Gemini, SSLCommerz sandbox | A·Stack; M§2 | S | 1 | package.json review | Express 5, TS, Mongoose, BetterAuth, jose, zod | Gemini/SSLCommerz pending | 🟡 |
 | T-03 | Backend responsibilities: auth, models, business logic, REST, crops, batches, orders, payments, AI, analytics, search/filter/sort/pagination, inventory, security & validation | M§2 | S | 1–9 | module review |  |  | ☐ |
 | T-04 | Client responsibilities: public pages, auth UI, 3 dashboards, profile, payment pages, assistant UI, API communication, responsive UI | M§2 | C | 4–9 | route review |  |  | ☐ |
 | T-05 | Both repos independently installable, testable, deployable | M§2 | B | 1,4,11 | fresh-clone CI |  |  | ☐ |

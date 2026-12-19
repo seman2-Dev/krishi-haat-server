@@ -114,3 +114,21 @@ Global/auth/AI/upload rate limits; pagination caps (max 50); request timeouts on
 
 1. Role matrix (all endpoints × all personas). 2. Escalation attempts (4 paths). 3. IDOR set. 4. JWT negative set. 5. NoSQL/regex injection set. 6. Payment tamper/replay/ordering set. 7. Concurrency no-oversell. 8. Client bundle secret scan. 9. `npm audit`. 10. CORS/headers assertions.
 Results are reported with the evidence source (CI log / your live run), never summarised from memory.
+
+---
+
+## Phase 2 implementation status (evidence levels per docs/TESTING.md)
+
+| Control | Implemented | Evidence |
+|---|---|---|
+| S-A1 password policy, server-side | `auth/validation.ts`; sign-up + change-password hooks | LOCAL-RUNTIME (9 negative sign-up cases, change-password) |
+| S-A2 JWT verification (sig, alg allow-list, iss, aud, exp, claims; no `none`; no HS confusion; key rotation) | `auth/tokenVerifier.ts` | LOCAL-VERIFIED with real `jose` (10 tests) |
+| S-A4 role read from DB per request, never a claim | `middlewares/auth.ts` | LOCAL-RUNTIME (demote/promote/verify flips with the same token; deleted account -> 401) |
+| S-A5 cookies: HttpOnly, SameSite=Lax, Secure + `__Secure-` in production | `auth.ts advanced` | LOCAL-RUNTIME; real-adapter cookie test WRITTEN, UNVERIFIED |
+| S-A6 auth rate limit | `middlewares/rateLimit.ts` (per-instance; serverless caveat stands) | LOCAL-RUNTIME |
+| S-Z1 role matrix | `verifyToken/User/Operator/Admin` | LOCAL-RUNTIME (5 probes x 5 actors) |
+| S-Z2 no mass-assignment | strict `PATCH /users/me` schema; `/update-user`, `/change-email`, `/delete-user` disabled | LOCAL-RUNTIME |
+| S-Z4 I-2 semantics (unverified operator keeps non-create/update access) | `verifyOperator({requireVerified})` | LOCAL (middleware level); routes in Phase 3+ |
+| S-Z5 admin only via bootstrap | `auth/bootstrapAdmin.ts`, script `npm run bootstrap-admin` | LOCAL-RUNTIME; Mongo run UNVERIFIED |
+| CSRF/origin | explicit `disableOriginCheck:false` (BetterAuth skips it under NODE_ENV=test by default) | LOCAL-RUNTIME (cookie + untrusted origin -> 403) |
+| Not yet verified anywhere | BetterAuth Mongo adapter, ObjectId compatibility, Mongoose `users` mapping, Google login, Vercel hosting | see docs/TESTING.md, docs/VERCEL-POC.md |

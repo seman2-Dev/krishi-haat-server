@@ -159,3 +159,9 @@ At Phase 4: find candidates, read each Unsplash photo page to confirm it exists,
 - Render free tier: https://render.com/docs/free · acceptable use: https://render.com/acceptable-use
 - Railway plans: https://docs.railway.com/pricing/plans.md · free plan: https://docs.railway.com/pricing/free-plan · free trial: https://docs.railway.com/pricing/free-trial · terms: https://railway.com/legal/terms.md · staff reply on Hobby commercial use: https://station.railway.com/questions/is-commercial-use-allowed-on-the-hobby-p-f397f3cd
 - Atlas free-tier limits: https://mongodb.com/docs/atlas/reference/free-shared-limitations/
+
+### 3.7 Phase 2 decisions (2026-12-19)
+- Vercel POC runs **alongside** Phase 2 (user decision). Code on throw-away branch `poc/hosting`; instructions `docs/VERCEL-POC.md`. No compatibility claim until the user pastes results.
+- Commit author: `Claude Code <claude-code@localhost>`, no Co-Authored-By trailers (user decision, Phase 1 gate).
+- Finding: BetterAuth skips origin/CSRF checks when `NODE_ENV=test`; we set `disableOriginCheck:false` / `disableCSRFCheck:false` explicitly.
+- Finding: a local real MongoDB could not be set up in this workspace (an attempted conda-forge download was blocked by a safety check and I did not work around it), so the MongoDB-adapter tests stay UNVERIFIED until CI.

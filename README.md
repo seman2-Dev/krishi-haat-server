@@ -3,7 +3,8 @@
 REST API for **KrishiHaat: Farm-to-Home Harvest Pre-Order Platform** (Assignment-10 CAT_0008).
 Independent repository: it shares no code or dependencies with `krishihaat-client` and talks to it only through the documented REST API (`docs/API-CONTRACT.md`).
 
-**Status: Phase 1 (backend foundation) only.** Implemented: Express 5 + TypeScript app, zod-validated environment, CORS allow-list, Helmet, structured logging, error envelope, `/api/health`, MongoDB connection helper, the five Mongoose models and indexes, Asia/Dhaka date rules, integer-paisa pricing helpers, CI workflow. **Not implemented yet:** authentication, CRUD modules, payments, AI, statistics (see `docs/IMPLEMENTATION-ROADMAP.md`). Nothing in this repo has been deployed.
+**Status: Phase 2 (authentication and authorization) complete locally; nothing deployed.** Implemented: everything from Phase 1 plus BetterAuth (email/password, optional Google), `bearer` + `jwt` plugins, JWT verification with `jose`, `verifyToken/verifyUser/verifyOperator/verifyAdmin`, anti-escalation hooks, auth rate limiting, `GET/PATCH /api/users/me`, and an admin bootstrap script. **Not implemented yet:** crops, batches, orders, payments, AI, statistics (see `docs/IMPLEMENTATION-ROADMAP.md`).
+**Evidence:** auth runtime tests pass locally on BetterAuth's in-memory adapter; the MongoDB-adapter tests and the Vercel hosting POC are *not yet verified* (`docs/TESTING.md`, `docs/VERCEL-POC.md`).
 
 ## Stack
 Node 20+ (tested on 22), Express 5, TypeScript (ESM), Mongoose 8, zod, helmet, cors, pino, Vitest + Supertest.
@@ -13,6 +14,7 @@ Node 20+ (tested on 22), Express 5, TypeScript (ESM), Mongoose 8, zod, helmet, c
 npm ci
 cp .env.example .env     # then edit values; NEVER commit .env
 npm run dev              # needs a reachable MongoDB (Atlas or local replica set)
+# BETTER_AUTH_SECRET in .env must be >= 32 random chars: openssl rand -base64 32
 ```
 Environment variables are documented in `.env.example` (names and safe placeholders only).
 
@@ -26,7 +28,11 @@ Environment variables are documented in `.env.example` (names and safe placehold
 | `bash scripts/scan-secrets.sh` | secret heuristics over tree and git history |
 
 ## Endpoints available now
-`GET /api/health` -> `{ success:true, data:{ status, service, env, db, time } }`. Everything else returns the standard 404 envelope.
+`GET /api/health`; BetterAuth at `/api/auth/*` (see `docs/API-CONTRACT.md` addendum); `GET /api/users/me`, `PATCH /api/users/me`. Everything else returns the standard 404 envelope.
+
+## Admin account
+There is no way to register an admin. After deploying, run once with the values set in your shell or host dashboard (never in the repo):
+`ADMIN_EMAIL=... ADMIN_NAME=... ADMIN_PASSWORD=... npm run bootstrap-admin` (needs the same env as the server). Choose a strong password (>=6 chars, upper+lower; longer is better). Demo credentials are chosen with the project owner at Phase 10.
 
 ## Deployment
 Host not final (see `docs/DECISIONS-LOG.md` section 3). Requirements: HTTPS, env vars set in the host dashboard, `SERVER_PUBLIC_URL` = the public https URL (never localhost in production; the app refuses to start otherwise), `CORS_ORIGINS` = the exact client origin(s). Deployment instructions will be completed in Phase 11 after the hosting proof-of-concept.
