@@ -20,11 +20,11 @@ _From the assignment's “Ensure the following…” and “Deployment Guideline
 | ID | Requirement | Source | Side | Phase | Verified by (planned) | Implemented in | Test(s) | Status |
 |---|---|---|---|---|---|---|---|---|
 | R-01 | ≥ 20 meaningful client commits with descriptive messages | A·Ensure; M§14 | C | 1–12 | `git rev-list --count` in client repo |  |  | ☐ |
-| R-02 | ≥ 12 meaningful server commits with descriptive messages | A·Ensure; M§14 | S | 1–12 | `git rev-list --count` in server repo |  |  | ☐ |
+| R-02 | ≥ 12 meaningful server commits with descriptive messages | A·Ensure; M§14 | S | 1–12 | `git rev-list --count` in server repo | server git history | `git rev-list --count HEAD` (see HANDOFF.md for current count) | 🟡 |
 | R-03 | README.md in each repo: project name, purpose, live URL, admin credentials, key features, npm packages used (and what the AI feature does) | A·Ensure, A·AI | B | 12 | manual review |  |  | ☐ |
 | R-04 | Client config keys in `.env.local` (no secrets in code); `.env.example` provided | A·Ensure | C | 4 | secret scan + review |  |  | ☐ |
-| R-05 | Server secrets (MongoDB, BetterAuth, JWT, SSLCommerz, Gemini) only in `.env`; Gemini key server-only | A·Ensure | S | 1 | secret scan + client-bundle scan |  |  | ☐ |
-| R-06 | Server follows modular pattern: `modules/crop, batch, order, payment, ai`, each with route, controller, service, Mongoose model | A·Ensure | S | 1–8 | tree review |  |  | ☐ |
+| R-05 | Server secrets (MongoDB, BetterAuth, JWT, SSLCommerz, Gemini) only in `.env`; Gemini key server-only | A·Ensure | S | 1 | secret scan + client-bundle scan | .gitignore, .env.example, scripts/scan-secrets.sh | scan clean on tree+history (LOCAL-VERIFIED); client-bundle scan N/A yet | 🟡 |
+| R-06 | Server follows modular pattern: `modules/crop, batch, order, payment, ai`, each with route, controller, service, Mongoose model | A·Ensure | S | 1–8 | tree review | modules/{user,crop,batch,order,payment} models only | routes/controllers/services pending (Phases 2-8) | 🟡 |
 | R-07 | Recruiter-friendly design: pleasing contrast, alignment, spacing; not a clumsy design | A·Ensure | C | 4–6 | design review + contrast script |  |  | ☐ |
 | R-08 | Original project — no similarity to module/concept projects; no copying of reference sites | A·Ensure, A·UI; M§13 | B | all | design review (reference sites & demo URL not consulted) |  |  | ☐ |
 | R-09 | Production server works with **no CORS / 404 / 504 errors** | A·Deploy | S | 11 | live check (you) |  |  | ☐ |
@@ -33,7 +33,7 @@ _From the assignment's “Ensure the following…” and “Deployment Guideline
 | R-12 | Logged-in user is **not** redirected to Login when reloading any private route | A·Deploy; M§7 | C | 4,6,11 | guard unit test + Playwright + live check |  |  | ☐ |
 | R-13 | Production domain in BetterAuth trusted origins **and** server CORS allow-list | A·Deploy; M§15 | S | 11 | live check (you) |  |  | ☐ |
 | R-14 | SSLCommerz success/fail/cancel URLs point to the **deployed server**, not localhost | A·Deploy | S | 7,11 | env unit test + live check |  |  | ☐ |
-| R-15 | Frontend and backend are completely separate apps in separate GitHub repos with independent `package.json`, deps, config, deployment; no monorepo | M§1–2 | B | 1,4 | repo inspection |  |  | ☐ |
+| R-15 | Frontend and backend are completely separate apps in separate GitHub repos with independent `package.json`, deps, config, deployment; no monorepo | M§1–2 | B | 1,4 | repo inspection | separate krishihaat-server repo/package.json | server side only; client not started | 🟡 |
 | R-16 | Repos connect only via a documented, secure REST API | M§1.9 | B | all | contract tests |  |  | ☐ |
 | R-17 | Shared API contract + spec + checklist maintained; client endpoints kept in sync with server | M§3 | B | all | contract version match in both READMEs |  |  | ☐ |
 | R-18 | No feature claimed complete without implementation **and** test; no fake functionality; no invented URLs/keys/results | M§1.11–12, §3 | B | all | evidence rule (PROJECT-SPEC §10) |  |  | ☐ |
@@ -45,16 +45,16 @@ _From “Logical Data Design & Database Architecture”._
 
 | ID | Requirement | Source | Side | Phase | Verified by (planned) | Implemented in | Test(s) | Status |
 |---|---|---|---|---|---|---|---|---|
-| D-01 | Exactly 5 application collections: users, crops, batches, orders, payments (BetterAuth's session/account/verification/jwks allowed, not counted) | A·Data; M§5 | S | 1 | collection-list test |  |  | ☐ |
-| D-02 | BetterAuth's user collection **is** `users`; extra fields via `additionalFields`; no duplicate user collection | A·Data; M§5 | S | 1–2 | spike + test |  |  | ☐ |
-| D-03 | `users` fields: _id, name, email, image, role (default user), phone, district (64), address, farmName, isVerified (default false), createdAt | A·Data | S | 1–2 | model/API tests |  |  | ☐ |
-| D-04 | `crops` fields: _id, name (unique), category (6-value enum), image, season, description, isActive (default true), createdAt | A·Data | S | 1 | model tests |  |  | ☐ |
-| D-05 | `batches` fields: _id, cropId, cropName, category, title, description, image, district, harvestDate, totalKg, availableKg, pricePerKg, minOrderKg, deliveryCharge, status (default open), operatorName, operatorEmail, farmName, createdAt | A·Data | S | 1 | model tests |  |  | ☐ |
-| D-06 | `orders` fields: _id, batchId, batchTitle, cropName, image, harvestDate, operatorEmail, farmName, buyerName, buyerEmail, buyerPhone, deliveryAddress, deliveryDistrict, quantityKg, pricePerKg, deliveryCharge, totalAmount, status (default pending), paymentStatus (default unpaid), tranId, createdAt | A·Data | S | 1 | model tests |  |  | ☐ |
-| D-07 | `payments` fields: _id, orderId, batchId, tranId, valId, amount, currency BDT, status (VALID/FAILED/CANCELLED), cardType, buyerEmail, operatorEmail, cropName, createdAt | A·Data | S | 1 | model tests |  |  | ☐ |
-| D-08 | A Mongoose model for each collection inside its module | A·Data | S | 1 | tree review |  |  | ☐ |
+| D-01 | Exactly 5 application collections: users, crops, batches, orders, payments (BetterAuth's session/account/verification/jwks allowed, not counted) | A·Data; M§5 | S | 1 | collection-list test | src/models.ts (5 models) | tests/unit/models.test.ts "collections" (LOCAL-VERIFIED); BetterAuth collections not yet added | 🟡 |
+| D-02 | BetterAuth's user collection **is** `users`; extra fields via `additionalFields`; no duplicate user collection | A·Data; M§5 | S | 1–2 | spike + test | docs/BETTERAUTH-SPIKE.md; User model maps `users` | source-reading only; runtime proof in Phase 2 (CI) | 🟡 |
+| D-03 | `users` fields: _id, name, email, image, role (default user), phone, district (64), address, farmName, isVerified (default false), createdAt | A·Data | S | 1–2 | model/API tests | src/modules/user/user.model.ts | tests/unit/models.test.ts (LOCAL-VERIFIED); BetterAuth adapter shape unverified | 🟡 |
+| D-04 | `crops` fields: _id, name (unique), category (6-value enum), image, season, description, isActive (default true), createdAt | A·Data | S | 1 | model tests | src/modules/crop/crop.model.ts | unit (LOCAL-VERIFIED); unique-name index: tests/integration (WRITTEN, UNVERIFIED) | 🟡 |
+| D-05 | `batches` fields: _id, cropId, cropName, category, title, description, image, district, harvestDate, totalKg, availableKg, pricePerKg, minOrderKg, deliveryCharge, status (default open), operatorName, operatorEmail, farmName, createdAt | A·Data | S | 1 | model tests | src/modules/batch/batch.model.ts | tests/unit/models.test.ts Batch (LOCAL-VERIFIED) | ✅ |
+| D-06 | `orders` fields: _id, batchId, batchTitle, cropName, image, harvestDate, operatorEmail, farmName, buyerName, buyerEmail, buyerPhone, deliveryAddress, deliveryDistrict, quantityKg, pricePerKg, deliveryCharge, totalAmount, status (default pending), paymentStatus (default unpaid), tranId, createdAt | A·Data | S | 1 | model tests | src/modules/order/order.model.ts | unit (LOCAL-VERIFIED); unique tranId: integration (WRITTEN, UNVERIFIED) | 🟡 |
+| D-07 | `payments` fields: _id, orderId, batchId, tranId, valId, amount, currency BDT, status (VALID/FAILED/CANCELLED), cardType, buyerEmail, operatorEmail, cropName, createdAt | A·Data | S | 1 | model tests | src/modules/payment/payment.model.ts | unit (LOCAL-VERIFIED); unique {tranId,status}: integration (WRITTEN, UNVERIFIED) | 🟡 |
+| D-08 | A Mongoose model for each collection inside its module | A·Data | S | 1 | tree review | src/modules/*/\*.model.ts | tree review + models.test.ts | ✅ |
 | D-09 | Relationships: crops→batches (cropId); operator→batches (operatorEmail); batches→orders (batchId); buyer→orders (buyerEmail); orders→payments (orderId, tranId) | A·Data | S | 1,3 | integration tests |  |  | ☐ |
-| D-10 | Indexes and validation for all fields (types, enums, ranges) | M§5 | S | 1 | model tests |  |  | ☐ |
+| D-10 | Indexes and validation for all fields (types, enums, ranges) | M§5 | S | 1 | model tests | all five models | unit validation (LOCAL-VERIFIED); index creation on a real DB WRITTEN, UNVERIFIED | 🟡 |
 | D-11 | Batch status rules: open→dispatched (confirmed→dispatched); open→cancelled (confirmed→cancelled + refund_pending); dispatched→delivered (dispatched→delivered); delivered & cancelled final; all else rejected | A·Data | S | 3 | transition-table tests |  |  | ☐ |
 | D-12 | Workflow steps 1–7 (register → crops → verify → batch → pre-order → payment → fulfilment) work end to end | A·Data | B | 3,7,9 | E2E lifecycle test |  |  | ☐ |
 | BR-01 | Only `isVerified` operators create batches, only from `isActive` crops | A·Data | S | 3 | API test |  |  | ☐ |
@@ -294,7 +294,7 @@ _From “Tech Stack” and Master §2._
 | ID | Requirement | Source | Side | Phase | Verified by (planned) | Implemented in | Test(s) | Status |
 |---|---|---|---|---|---|---|---|---|
 | T-01 | Client: Next.js App Router, React, TypeScript, Tailwind, shadcn/ui, Framer Motion, Recharts, Lucide, Sonner, React Hook Form, Zod | A·Stack; M§2 | C | 4 | package.json review |  |  | ☐ |
-| T-02 | Server: Node, Express (modular), TypeScript, MongoDB Atlas + Mongoose, BetterAuth (Mongo adapter), JWT, Gemini, SSLCommerz sandbox | A·Stack; M§2 | S | 1 | package.json review |  |  | ☐ |
+| T-02 | Server: Node, Express (modular), TypeScript, MongoDB Atlas + Mongoose, BetterAuth (Mongo adapter), JWT, Gemini, SSLCommerz sandbox | A·Stack; M§2 | S | 1 | package.json review | package.json (Express 5, TS, Mongoose) | BetterAuth/Gemini/SSLCommerz pending | 🟡 |
 | T-03 | Backend responsibilities: auth, models, business logic, REST, crops, batches, orders, payments, AI, analytics, search/filter/sort/pagination, inventory, security & validation | M§2 | S | 1–9 | module review |  |  | ☐ |
 | T-04 | Client responsibilities: public pages, auth UI, 3 dashboards, profile, payment pages, assistant UI, API communication, responsive UI | M§2 | C | 4–9 | route review |  |  | ☐ |
 | T-05 | Both repos independently installable, testable, deployable | M§2 | B | 1,4,11 | fresh-clone CI |  |  | ☐ |
