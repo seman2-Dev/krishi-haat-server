@@ -57,3 +57,26 @@ describe('error handling', () => {
     expect(res.body.error.code).toBe('INVALID_JSON');
   });
 });
+
+describe('CORS headers on error responses (hosting POC P5)', () => {
+  const origin = 'http://localhost:3000';
+  it('404 carries CORS headers for the allowed origin', async () => {
+    const res = await request(app).get('/api/nope').set('Origin', origin);
+    expect(res.status).toBe(404);
+    expect(res.headers['access-control-allow-origin']).toBe(origin);
+  });
+  it('401 carries CORS headers for the allowed origin', async () => {
+    const res = await request(app).get('/api/users/me').set('Origin', origin);
+    expect(res.status).toBe(401);
+    expect(res.headers['access-control-allow-origin']).toBe(origin);
+  });
+  it('400 (malformed JSON) carries CORS headers', async () => {
+    const res = await request(app).post('/api/health').set('Origin', origin).set('Content-Type', 'application/json').send('{bad');
+    expect(res.status).toBe(400);
+    expect(res.headers['access-control-allow-origin']).toBe(origin);
+  });
+  it('an unlisted origin never receives CORS headers, even on errors', async () => {
+    const res = await request(app).get('/api/nope').set('Origin', 'https://evil.example.com');
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+  });
+});
