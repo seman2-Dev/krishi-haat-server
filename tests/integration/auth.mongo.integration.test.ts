@@ -67,7 +67,7 @@ describe.skipIf(!hasMongo)('BetterAuth on the MongoDB adapter (real replica set)
     expect(login.status).toBe(200);
     const tok = await request(app).get('/api/auth/token').set('Authorization', `Bearer ${login.headers['set-auth-token']}`);
     expect(tok.status).toBe(200);
-    const payload = JSON.parse(Buffer.from(String(tok.body.token).split('.')[1], 'base64url').toString());
+    const payload = JSON.parse(Buffer.from(String(tok.body.token).split('.')[1] as string, 'base64url').toString());
     const raw = await db().collection('users').findOne({ email: 'rahim@example.com' });
     expect(payload.sub).toBe(String(raw!._id));
     const me = await request(app).get('/api/users/me').set('Authorization', `Bearer ${tok.body.token}`);
