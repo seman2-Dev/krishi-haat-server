@@ -15,7 +15,9 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:unit": "vitest run tests/unit",
-    "test:integration": "vitest run tests/integration"
+    "test:integration": "vitest run tests/integration",
+    "bootstrap-admin": "tsx src/scripts/bootstrap-admin.ts",
+    "bootstrap-admin:prod": "node dist/scripts/bootstrap-admin.js"
   },
   "dependencies": {
     "better-auth": "^1.7.31",
