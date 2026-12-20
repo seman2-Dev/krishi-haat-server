@@ -5,7 +5,11 @@ import { createApp } from './app.js';
 import { createLogger } from './utils/logger.js';
 import { createAuth } from './auth/auth.js';
 import { mongoAuthDatabase } from './auth/mongoDatabase.js';
+import { mongooseOrderRepo } from './modules/order/order.repo.js';
+import { createSslcommerzClient } from './modules/payment/sslcommerz.client.js';
 import { mongooseUserRepo } from './modules/user/user.repo.js';
+import { mongooseCropRepo } from './modules/crop/crop.repo.js';
+import { mongooseBatchRepo } from './modules/batch/batch.repo.js';
 
 async function main() {
   const env = parseEnv(process.env);
@@ -13,7 +17,7 @@ async function main() {
   await connectDb(env.MONGODB_URI, env.MONGODB_DB);
   logger.info('MongoDB connected');
   const auth = createAuth(env, mongoAuthDatabase(env));
-  const app = createApp(env, { auth, users: mongooseUserRepo });
+  const app = createApp(env, { auth, users: mongooseUserRepo, crops: mongooseCropRepo, batches: mongooseBatchRepo, orders: mongooseOrderRepo, gateway: createSslcommerzClient(env) });
   app.listen(env.PORT, () => logger.info(`krishihaat-server listening on :${env.PORT}`));
 }
 

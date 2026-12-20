@@ -2,8 +2,10 @@ import { memoryAdapter } from 'better-auth/adapters/memory';
 import type { Express } from 'express';
 import { createApp } from '../../src/app.js';
 import { createAuth } from '../../src/auth/auth.js';
-import { toAppUser, type AppUser, type ProfilePatch, type UserRepo } from '../../src/modules/user/user.repo.js';
+import { buildUserFilter, toAppUser, type AppUser, type ProfilePatch, type UserRepo } from '../../src/modules/user/user.repo.js';
 import { testEnv } from '../helpers.js';
+import { createFakeOrderRepo, createMockGateway } from './fakeOrders.js';
+import { createFakeBatchRepo, createFakeCropRepo, emptyStore } from './fakeRepos.js';
 
 type Row = Record<string, unknown>;
 export interface MemoryDb {
@@ -30,16 +32,40 @@ export function createMemoryUserRepo(db: MemoryDb): UserRepo {
       Object.assign(row, Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)));
       return toAppUser(row as never);
     },
+    // STAND-IN for Mongo: the real filter from buildUserFilter is evaluated with mingo.
+    async list(q) {
+      const { Query } = await import('mingo');
+      const f = new Query(buildUserFilter(q) as never);
+      const rows = db.users.filter((u) => f.test(u as never)).sort((a, b) => +new Date(b.createdAt as string) - +new Date(a.createdAt as string) || String(b.id).localeCompare(String(a.id)));
+      return { items: rows.slice((q.page - 1) * q.limit, q.page * q.limit).map((r) => toAppUser(r as never) as AppUser), total: rows.length };
+    },
+    async findById(id) {
+      return toAppUser((db.users.find((u) => u.id === id) ?? null) as never);
+    },
+    async setOperatorVerified(id, isVerified) {
+      const row = db.users.find((u) => u.id === id);
+      if (!row) return { result: 'not_found' };
+      if (row.role !== 'operator') return { result: 'not_operator' };
+      row.isVerified = isVerified;
+      return { result: 'ok', user: toAppUser(row as never) as AppUser };
+    },
   };
 }
 
-export function makeTestApp(over: Record<string, string> = {}, limits?: { global?: number; auth?: number }) {
+export const FIXED_NOW = new Date('2026-12-19T08:00:00Z'); // 14:00 on 19 Dec 2026 in Dhaka
+
+export function makeTestApp(over: Record<string, string> = {}, limits?: { global?: number; auth?: number }, now: () => Date = () => FIXED_NOW) {
   const env = testEnv(over);
   const db: MemoryDb = { users: [], session: [], account: [], verification: [], jwks: [] };
   const auth = createAuth(env, memoryAdapter(db));
   const users = createMemoryUserRepo(db);
-  const app: Express = createApp(env, { auth, users, limits: { global: 100000, auth: 100000, ...limits } });
-  return { app, auth, db, env, users };
+  const store = emptyStore();
+  const crops = createFakeCropRepo(store);
+  const batches = createFakeBatchRepo(store);
+  const orders = createFakeOrderRepo(store);
+  const gateway = createMockGateway();
+  const app: Express = createApp(env, { auth, users, crops, batches, orders, gateway, now, limits: { global: 100000, auth: 100000, ...limits } });
+  return { app, auth, db, env, users, store, crops, batches, orders, gateway };
 }
 export type TestApp = ReturnType<typeof makeTestApp>;
 export type { AppUser };

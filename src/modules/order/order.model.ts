@@ -1,5 +1,5 @@
 import { Schema, model, models, type InferSchemaType, type Model } from 'mongoose';
-import { BD_PHONE_REGEX, DISTRICTS, ORDER_STATUSES, PAYMENT_STATUSES_ORDER } from '../../config/constants.js';
+import { BD_PHONE_REGEX, DISTRICTS, ORDER_STATUSES, PAYMENT_STATUSES_ORDER, REFUND_REASONS } from '../../config/constants.js';
 
 const orderSchema = new Schema(
   {
@@ -28,6 +28,8 @@ const orderSchema = new Schema(
     tranId: { type: String, required: true },
     /** Rotated-out transaction ids after a payment retry (decision I-4). */
     previousTranIds: { type: [String], default: [] },
+    /** Why an order is cancelled with refund_pending (decision D-24). No refund is ever executed by this app. */
+    refundReason: { type: String, enum: REFUND_REASONS },
   },
   { collection: 'orders', timestamps: true },
 );
@@ -41,8 +43,11 @@ orderSchema.pre('validate', function () {
   if (paymentStatus === 'refund_pending' && status !== 'cancelled') {
     this.invalidate('paymentStatus', 'refund_pending orders must be cancelled');
   }
-  if (paymentStatus === 'unpaid' && !['pending', 'failed'].includes(status as string)) {
-    this.invalidate('paymentStatus', 'unpaid orders must be pending or failed');
+  if (this.refundReason && paymentStatus !== 'refund_pending') {
+    this.invalidate('refundReason', 'refundReason is only allowed on refund_pending orders');
+  }
+  if (paymentStatus === 'unpaid' && !['pending', 'failed', 'cancelled'].includes(status as string)) {
+    this.invalidate('paymentStatus', 'unpaid orders must be pending, failed or cancelled');
   }
 });
 

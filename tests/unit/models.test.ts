@@ -71,6 +71,8 @@ describe('Order model', () => {
     expect(await errs(order({ paymentStatus: 'refund_pending', status: 'confirmed' }))).toContain('paymentStatus');
     expect(await errs(order({ paymentStatus: 'refund_pending', status: 'cancelled' }))).toEqual([]);
     expect(await errs(order({ paymentStatus: 'unpaid', status: 'confirmed' }))).toContain('paymentStatus');
+    // an unpaid pending/failed order becomes cancelled when its batch is cancelled or deleted
+    expect(await errs(order({ paymentStatus: 'unpaid', status: 'cancelled' }))).toEqual([]);
   });
   it('validates phone, district and quantity', async () => {
     expect(await errs(order({ buyerPhone: '123' }))).toContain('buyerPhone');

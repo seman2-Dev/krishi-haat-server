@@ -15,6 +15,9 @@ export const CROP_CATEGORIES = ['Fruit', 'Vegetable', 'Rice & Grain', 'Fish', 'H
 export const BATCH_STATUSES = ['open', 'dispatched', 'delivered', 'cancelled'] as const;
 export const ORDER_STATUSES = ['pending', 'confirmed', 'dispatched', 'delivered', 'failed', 'cancelled'] as const;
 export const PAYMENT_STATUSES_ORDER = ['unpaid', 'paid', 'refund_pending'] as const;
+/** Why a paid order was cancelled and awaits a (manual) refund. INVENTORY_UNAVAILABLE: payment validated but kg could not be reserved; BATCH_CANCELLED: operator cancelled the batch. */
+export const REFUND_REASONS = ['INVENTORY_UNAVAILABLE', 'BATCH_CANCELLED'] as const;
+export type RefundReason = (typeof REFUND_REASONS)[number];
 export const PAYMENT_STATUSES = ['VALID', 'FAILED', 'CANCELLED'] as const;
 
 /** Bangladesh mobile: optional +88/88 prefix, then 01[3-9] and 8 digits. */

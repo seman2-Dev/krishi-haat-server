@@ -3,8 +3,8 @@
 REST API for **KrishiHaat: Farm-to-Home Harvest Pre-Order Platform** (Assignment-10 CAT_0008).
 Independent repository: it shares no code or dependencies with `krishihaat-client` and talks to it only through the documented REST API (`docs/API-CONTRACT.md`).
 
-**Status: Phase 2 (authentication and authorization) complete locally; nothing deployed.** Implemented: everything from Phase 1 plus BetterAuth (email/password, optional Google), `bearer` + `jwt` plugins, JWT verification with `jose`, `verifyToken/verifyUser/verifyOperator/verifyAdmin`, anti-escalation hooks, auth rate limiting, `GET/PATCH /api/users/me`, and an admin bootstrap script. **Not implemented yet:** crops, batches, orders, payments, AI, statistics (see `docs/IMPLEMENTATION-ROADMAP.md`).
-**Evidence:** auth runtime tests pass locally on BetterAuth's in-memory adapter; the MongoDB-adapter tests and the Vercel hosting POC are *not yet verified* (`docs/TESTING.md`, `docs/VERCEL-POC.md`).
+**Status: Phase 5 (orders, SSLCommerz payments, atomic inventory) complete locally; nothing deployed.** Adds buyer orders + retry, payment callbacks settled only via the SSLCommerz Validation API, atomic conditional stock reservation in a MongoDB transaction, the operator batch-orders view, and `GET /api/payments/my`. The gateway is **mocked** in tests and the MongoDB-dependent paths are **unverified** until CI runs the integration tests. Stats, admin payments/stats, image upload and AI are not built yet.
+**Evidence:** crop/batch rules and HTTP behaviour are tested against in-memory repositories; list pipelines are executed with `mingo` (a stand-in, not MongoDB). The Mongoose repositories, transactions and pipeline-style edits are WRITTEN, UNVERIFIED until `tests/integration/*` run on a replica set. Auth runtime tests pass locally on BetterAuth's in-memory adapter; the MongoDB-adapter tests and the Vercel hosting POC are *not yet verified* (`docs/TESTING.md`, `docs/VERCEL-POC.md`).
 
 ## Stack
 Node 20+ (tested on 22), Express 5, TypeScript (ESM), Mongoose 8, zod, helmet, cors, pino, Vitest + Supertest.

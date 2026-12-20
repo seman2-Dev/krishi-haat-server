@@ -33,3 +33,21 @@ The auth runtime tests pass here, but on BetterAuth's in-memory adapter. The Mon
 - BetterAuth silently **skips its origin/CSRF check when NODE_ENV=test**. `auth.ts` now sets `disableOriginCheck:false` and `disableCSRFCheck:false` explicitly, and a test proves a cookie-authenticated cross-origin sign-out is refused with 403.
 - The origin check applies to requests carrying cookies; a cookie-less sign-up from an untrusted origin is accepted by BetterAuth (no CSRF risk without a cookie). CORS still withholds the response from untrusted browsers.
 - BetterAuth's own errors (`{message, code}`) do not use this API's error envelope.
+
+## Phase 3 additions
+- LOCAL: `tests/unit/crops.api.test.ts` (13), `tests/unit/batches.api.test.ts` (37) over HTTP with in-memory repositories (`tests/support/fakeRepos.ts`).
+- LOCAL-RUNTIME (stand-in): `tests/unit/batch.query.test.ts` (22) executes the REAL filter/pipeline with `mingo`. mingo implements MongoDB operators in JavaScript; it is **not** MongoDB, so index use, collation, transactions and real concurrency are not covered.
+- WRITTEN, UNVERIFIED: `tests/integration/catalog.mongo.integration.test.ts` (15) — crop repo (case-insensitive unique, batchCount lookup), real list pipeline, atomic edit incl. `$` strings and concurrency, status/delete transactions, snapshot sync. Skipped without `TEST_MONGODB_URI`; skipped tests are not passes.
+
+## Phase 4 additions
+- LOCAL: `tests/unit/admin.users.test.ts` (12) over HTTP, real BetterAuth in-memory adapter plus a stand-in user repository (list filter evaluated with mingo, not MongoDB); `tests/unit/logger.test.ts` (1).
+- WRITTEN, UNVERIFIED: `tests/integration/admin.users.mongo.integration.test.ts` (3) for the Mongoose admin queries. All integration files run in the existing GitHub Actions workflow (mongo:7 replica set).
+- **How to verify after pushing:** push all branches, open the Actions tab, run "CI"; the `Integration tests` step must show 0 skipped. Paste that output back; only then can the Mongo-dependent rows become ✅.
+
+## Phase 5 additions (four separate evidence classes)
+1. **Unit/HTTP (LOCAL, in-memory repositories):** `orders.api.test.ts` (25), `payment.callbacks.test.ts` (28), `payment.logic.test.ts` + `sslcommerz.client.test.ts` (34), `inventory.guard.test.ts` (3).
+2. **Mocked SSLCommerz:** the client tests mock `fetch`; the callback tests use `tests/support/fakeOrders.ts createMockGateway()`. They prove request shape and decision logic only.
+3. **Real MongoDB integration (WRITTEN, UNVERIFIED, skipped locally):** `tests/integration/orders.mongo.integration.test.ts` (17): unique indexes, atomic conditional stock update, 20 parallel duplicate callbacks, 12 buyers racing for the last 30 kg, cancel-vs-pay race, transaction rollback, concurrent retries. The in-memory fakes are **not** evidence for any of these (JavaScript is single-threaded). No stand-in (mingo) is used for orders.
+4. **External SSLCommerz sandbox (PENDING, needs you):** nothing has run against the real gateway.
+
+**How to verify after pushing:** CI (`.github/workflows/ci.yml`) already starts a mongo:7 replica set and runs `npm run test:integration`; the step must report 0 skipped and 0 failed. For the sandbox: create a free SSLCommerz sandbox store, set `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_LIVE=false` and a public `SERVER_PUBLIC_URL` **only in your host's dashboard / local .env** (never in chat or git), place an order, pay with the sandbox test card, and paste the resulting order + payment JSON (no credentials).

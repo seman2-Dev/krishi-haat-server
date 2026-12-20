@@ -191,3 +191,15 @@ Bagerhat, Bandarban, Barguna, Barishal, Bhola, Bogura, Brahmanbaria, Chandpur, C
 - **≥ 10 batches:** several `open` (some nearly full), ≥ 1 **sold out** (`availableKg:0`), ≥ 1 `dispatched`, ≥ 1 `delivered`, ≥ 1 `cancelled` (with a `refund_pending` order).
 - **Orders/payments:** paid orders in `confirmed/dispatched/delivered`, one `refund_pending`, one `failed`, with matching `payments`. Seed `availableKg` is computed so it equals `totalKg − Σ paid quantity` (an invariant test checks it).
 - Every seeded payment: `tranId` prefix `SEED-`, `valId` prefix `SEED-VAL-`; script is **idempotent** (upserts by natural keys) and refuses production unless `SEED_CONFIRM_DEMO=true`.
+
+## Phase 3 change
+Order invariant relaxed: `paymentStatus:'unpaid'` now allows `status` in `pending | failed | cancelled` (an operator cancelling or deleting a batch cancels its unpaid orders). Paid orders remain confirmed/dispatched/delivered, or cancelled with `refund_pending`.
+
+## Phase 4 note
+No schema change. Admin queries use the existing `users` collection (`role`, `isVerified`, `createdAt`, `name`, `email`). Sorting is `createdAt desc, _id desc`.
+
+## Phase 5 changes
+- `orders.refundReason` (optional, enum `INVENTORY_UNAVAILABLE | BATCH_CANCELLED`; only valid when `paymentStatus='refund_pending'`; model invariant). Decision D-24. Set by payment finalization and by batch cancellation.
+- Order state machine (payment side): `pending/unpaid` -> `confirmed/paid` (validated payment + stock reserved) | `cancelled/refund_pending` (validated payment, stock not reservable) | `failed/unpaid` (fail/cancel/validation rejected/gateway init failure; retryable back to `pending`). `confirmed` -> `dispatched` -> `delivered` only through the batch status route; `confirmed` -> `cancelled/refund_pending` when the batch is cancelled; `pending|failed/unpaid` -> `cancelled/unpaid` when the batch is cancelled or deleted. Clients can change none of these directly.
+- Indexes relied on: `orders {tranId:1}` unique, `orders {previousTranIds:1}`, `payments {tranId:1,status:1}` unique (duplicate-callback guard). Money fields remain BDT numbers with <= 2 decimals; all arithmetic is integer paisa (`utils/pricing.ts`).
+- Payments are an append-only ledger: never edited or deleted by the app. Refund-pending amounts are `orders.totalAmount` where `paymentStatus='refund_pending'` and are never part of VALID-payment revenue.

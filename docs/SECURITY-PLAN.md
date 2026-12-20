@@ -132,3 +132,44 @@ Results are reported with the evidence source (CI log / your live run), never su
 | S-Z5 admin only via bootstrap | `auth/bootstrapAdmin.ts`, script `npm run bootstrap-admin` | LOCAL-RUNTIME; Mongo run UNVERIFIED |
 | CSRF/origin | explicit `disableOriginCheck:false` (BetterAuth skips it under NODE_ENV=test by default) | LOCAL-RUNTIME (cookie + untrusted origin -> 403) |
 | Not yet verified anywhere | BetterAuth Mongo adapter, ObjectId compatibility, Mongoose `users` mapping, Google login, Vercel hosting | see docs/TESTING.md, docs/VERCEL-POC.md |
+
+## Phase 3 implementation status (crops and batches)
+
+| Control | Implemented | Evidence |
+|---|---|---|
+| Crop writes admin-only; public sees ACTIVE crops only | `crop.routes.ts` (`verifyAdmin`), service `listPublic` | LOCAL (crops.api.test.ts role matrix) |
+| Batch create/edit need VERIFIED operator; delete/status need operator only (I-2) | `verifyOperator({requireVerified})` per route | LOCAL (batches.api.test.ts; state read from DB per request) |
+| Ownership: non-owner -> 403 | `batch.service.ts` | LOCAL |
+| No mass assignment / client-supplied owner, status, availableKg, names | strict zod schemas; server copies owner and crop data | LOCAL |
+| ObjectId params validated (400/404, never a cast error) | `utils/http.ts parseId` | LOCAL |
+| NoSQL injection: only string params, enum-validated, regex-escaped search, `$literal` in pipeline updates, bracket keys ignored | `batch.query.ts`, `batch.repo.ts buildEditUpdate` | LOCAL-RUNTIME (mingo stand-in); real MongoDB WRITTEN, UNVERIFIED |
+| Public data minimisation (no operatorEmail) | `batch.view.ts` | LOCAL |
+| Atomic edit/status/delete under concurrency | conditional updates + transactions | WRITTEN, UNVERIFIED (integration) |
+
+## Phase 4 implementation status (admin user management)
+
+| Control | Implemented | Evidence |
+|---|---|---|
+| Admin-only user list/details/verify | `user/admin.routes.ts` (`verifyToken`, `verifyAdmin`) | LOCAL (admin.users.test.ts: 401/403 for anonymous, buyer, operator incl. self-verify) |
+| No mass assignment / role escalation via admin API | strict `{isVerified}` body; no role/edit endpoint exists | LOCAL |
+| Verify only operators, atomically | conditional update on `role:'operator'` | LOCAL (fake); Mongo path WRITTEN, UNVERIFIED |
+| IDOR/ID handling | ObjectId-validated params (400/404) | LOCAL |
+| Data minimisation | allow-listed response fields; no hashes/tokens | LOCAL (response scan) |
+| NoSQL injection in list | enum role, escaped search, string-only params | LOCAL (`role[$ne]` ignored; `.*` literal) |
+| Log redaction | pino `redact` for authorization, cookie, set-cookie | LOCAL (logger.test.ts) |
+| Re-audit of Phase 2 controls | full suite re-run | LOCAL; BetterAuth on the real Mongo adapter still UNVERIFIED |
+
+## Phase 5 implementation status (orders, payments, inventory)
+
+| Control | Implemented | Evidence |
+|---|---|---|
+| Buyers only create orders; IDOR -> 404 on others' orders/payments | `verifyUser` strict; ownership by email from the token | LOCAL (orders.api.test.ts) |
+| Server-side pricing, integer paisa; no client price/total/status/tranId (strict body) | `order.service.ts`, `utils/pricing.ts` | LOCAL |
+| Callback forgery: body fields ignored, settlement only from the Validation API (tran_id, val_id, currency, amount) | `payment.service.ts`, `payment.logic.ts` | LOCAL with MOCKED gateway; real sandbox PENDING |
+| Replay/duplicates | unique `{tranId,status}`, in-transaction duplicate check, `hasValidPayment` short-circuit | LOCAL (fake); real parallel run WRITTEN, UNVERIFIED |
+| Atomic inventory: conditional `findOneAndUpdate({_id,status:'open',availableKg:{$gte:q}},{$inc})` inside a transaction; never read-subtract-save | `order.repo.ts finalizeValid` | static guard LOCAL; execution WRITTEN, UNVERIFIED |
+| Validated payment but no stock -> refund_pending, payment kept, never negative stock | same | LOCAL (fake); real WRITTEN, UNVERIFIED |
+| Gateway secrets server-only, never logged or returned; errors carry fixed messages; gateway URL must be https `*.sslcommerz.com` | `sslcommerz.client.ts`, `env.ts` | LOCAL (mocked) incl. a test that only two files reference the store password |
+| Gateway outage handling | init failure -> order `failed` + 502; validation outage -> no change | LOCAL (mocked) |
+| Public callback endpoints | no cookies/auth, strict id format (`[A-Za-z0-9_.-]{1,64}`), global rate limiter | LOCAL |
+| Known limitation | `/payment/*` callbacks cannot be signature-checked (gateway design); tranId secrecy + Validation API are the defence. Rate limiters are per instance. | documented |

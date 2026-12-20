@@ -165,3 +165,35 @@ At Phase 4: find candidates, read each Unsplash photo page to confirm it exists,
 - Commit author: `Claude Code <claude-code@localhost>`, no Co-Authored-By trailers (user decision, Phase 1 gate).
 - Finding: BetterAuth skips origin/CSRF checks when `NODE_ENV=test`; we set `disableOriginCheck:false` / `disableCSRFCheck:false` explicitly.
 - Finding: a local real MongoDB could not be set up in this workspace (an attempted conda-forge download was blocked by a safety check and I did not work around it), so the MongoDB-adapter tests stay UNVERIFIED until CI.
+
+### 3.8 Phase 3 decisions (2026-12-19): crops and batches
+- **D-9 Search/sort/pagination in one MongoDB aggregation** built by a pure function (`batch.query.ts`): escaped `$regex` over title/cropName, `$sort` ending in `_id` (stable pages), `$skip/$limit`; count by the same filter. User text is never a pattern; only string query params are accepted.
+- **D-10 Query params:** `limit` above the maximum is clamped (not an error); `limit<1`, `page<1`, non-integers, arrays/duplicates, unknown enum values -> 400. Bracketed keys like `category[$ne]` are ignored by Express's simple parser (safe).
+- **D-11 Atomic batch edit:** one conditional update on an `open` batch with `$expr` guards (`minOrderKg<=total`, `total>=sold`) that recomputes `availableKg = total - sold`. Pipeline-style update with string values wrapped in `$literal` so a title such as `$5 off` is stored literally. A changed harvestDate must be after today; an unchanged one passes.
+- **D-12 Editing only while `open`** (409 `BATCH_NOT_EDITABLE`).
+- **D-13 Status transitions and orders:** open->dispatched, open->cancelled, dispatched->delivered, in a transaction with the order updates (see API-CONTRACT). Cancelling refunds are only *marked* `refund_pending`.
+- **D-14 Delete rule:** blocked if any confirmed/dispatched/delivered order exists; otherwise unpaid orders are cancelled and the batch deleted. Consequence: the order invariant was relaxed so `unpaid` allows `pending|failed|cancelled`.
+- **D-15 Crop snapshot sync:** renaming a crop / changing its category updates `cropName`/`category` on its batches so search stays consistent. Crops referenced by batches cannot be deleted (409 `CROP_IN_USE`); deactivate instead.
+- **D-16 Visibility:** public views never contain `operatorEmail`; `canOrder`/`orderBlockReason`/`orderClosesAt` are computed on the server from the Dhaka clock.
+- **D-17 Hexagonal repos for tests:** services depend on `CropRepo`/`BatchRepo`; in-memory fakes execute the real pipelines with `mingo` (devDependency). This is a stand-in, **not** MongoDB; real-Mongo tests are separate and unverified until CI.
+- **D-18 Extra endpoints** `/api/operator/batches` and `/api/admin/batches` (I-9, documented).
+
+### 3.9 Phase 4 decisions (2026-12-19): admin user management
+- **D-19 Scope = contract only (user decision):** `GET /admin/users`, `GET /admin/users/:id`, `PATCH /admin/users/:id/verify`. No role-change endpoint and no editing of other users: neither is in the assignment or approved contract, and omitting them removes a privilege-escalation surface. Alternative (limited edit + user<->operator role change) was offered and declined.
+- **D-20** The Phase 4 brief's auth/registration/middleware items were already delivered and tested in Phase 2; they were re-audited (full suite re-run), not rebuilt. (The roadmap's own "Phase 4" is the client foundation; this brief is a server-only Phase 4 and the roadmap numbering for later phases is unchanged.)
+- **D-21 Verify is one conditional update** (`_id` + `role:'operator'`), so a role race can never verify a non-operator; user/admin targets (including self) -> 409 `NOT_AN_OPERATOR`.
+- **D-22** Admin list: default limit 10 (max 50, clamped), newest first with `_id` tiebreak; search regex-escaped; response uses allow-listed fields only.
+- **D-23** The logger factory accepts an optional stream so redaction of Authorization/Cookie/Set-Cookie can be unit-tested.
+
+### 3.10 Phase 5 decisions (2026-12-20): orders, payments, inventory
+- **Phase 4 gate:** the user acknowledged Phase 4's scope as correct but said it was *not fully verified* (33 integration tests skipped) and asked to wait for CI results before Phase 5; a later message supplied the Phase 5 brief without CI results. I treated the Phase 5 brief as the instruction to proceed, **without** any new verification claim: every MongoDB-dependent item remains unverified.
+- **D-24 `orders.refundReason`** (optional enum, schema addition): the brief requires "a clear reason for the refund" and the schema had no place for it. Alternatives (a 6th collection, free text) were rejected.
+- **D-25 No per-order dispatch/deliver endpoints:** the brief mentions operators dispatching/delivering orders; the approved contract does it through the batch status route. I kept the contract (no unapproved endpoints). If per-order fulfilment is wanted it needs an explicit contract change.
+- **D-26 Create + init in one call** (`POST /api/orders`), retry = "initialise payment for an eligible order" (`retry-payment`), exactly as contract section 7.
+- **D-27 Settlement rules:** success requires Validation API `VALID|VALIDATED` + same `tran_id` + same `val_id` + `currency_type=BDT` + amount (and `currency_amount`) equal in paisa. Source: SSLCommerz Order Validation API documentation (endpoint `…/validator/api/validationserverAPI.php`, params `val_id, store_id, store_passwd, format`; fields `status, tran_id, val_id, amount, currency_type, currency_amount`; guidance: check tran_id, amount and currency against your own records). Session init per the v4 session API (`…/gwprocess/v4/api.php`, `total_amount` 10.00-500000.00, tran_id max 30 chars). Both read from SSLCommerz docs on 2026-12-20; nothing was run against the real service.
+- **D-28 Gateway outage during validation changes nothing** (never fail an order we cannot judge); validation *rejection* marks the attempt FAILED (retryable). A forged fail/cancel callback can only fail a `pending` order of an attempt whose random tranId the forger must know, and a later genuinely validated payment still settles a `failed` order.
+- **D-29 Late payments are never dropped:** payments for a rotated-out tranId are honoured; a second VALID payment for an already-paid order is stored (for admin/refund reconciliation) without touching stock; a validated payment after the operator cancelled the batch -> `refund_pending(BATCH_CANCELLED)`.
+- **D-30 Harvest date is checked at order creation/retry only**, not at settlement: a buyer who legitimately started paying before the day ended is not punished by gateway latency.
+- **D-31 Total range guard:** totals outside 10.00-500000.00 BDT return a clear 400 instead of a gateway failure (gateway limit).
+- **D-32 Operator order list shows all statuses** (pending/failed included, status visible); summary counts paid orders only (I-11 family). Buyer email is withheld.
+- **D-33 Single decrement path** enforced by a static test (`tests/unit/inventory.guard.test.ts`).

@@ -7,6 +7,10 @@ import { bootstrapAdmin } from '../../src/auth/bootstrapAdmin.js';
 import { mongoAuthDatabase } from '../../src/auth/mongoDatabase.js';
 import { User } from '../../src/modules/user/user.model.js';
 import { mongooseUserRepo } from '../../src/modules/user/user.repo.js';
+import { mongooseCropRepo } from '../../src/modules/crop/crop.repo.js';
+import { mongooseBatchRepo } from '../../src/modules/batch/batch.repo.js';
+import { mongooseOrderRepo } from '../../src/modules/order/order.repo.js';
+import { createSslcommerzClient } from '../../src/modules/payment/sslcommerz.client.js';
 import { testEnv } from '../helpers.js';
 import { connectTestDb, dropAndDisconnect, hasMongo } from './setup.js';
 
@@ -27,7 +31,7 @@ describe.skipIf(!hasMongo)('BetterAuth on the MongoDB adapter (real replica set)
     await connectTestDb();
     const env = testEnv();
     auth = createAuth(env, mongoAuthDatabase(env));
-    app = createApp(env, { auth, users: mongooseUserRepo, limits: { global: 100000, auth: 100000 } });
+    app = createApp(env, { auth, users: mongooseUserRepo, crops: mongooseCropRepo, batches: mongooseBatchRepo, orders: mongooseOrderRepo, gateway: createSslcommerzClient(env), limits: { global: 100000, auth: 100000 } });
   });
   afterAll(dropAndDisconnect);
 

@@ -212,7 +212,7 @@ Callback URLs the server redirects to: `${CLIENT_URL}/payment/success|fail|cance
 
 ---
 
-## Addendum (Phase 2, implemented and locally tested — contract still `draft` until Phase 3)
+## Addendum (Phase 2, implemented and locally tested)
 
 **Auth endpoints (BetterAuth, mounted at `/api/auth/*`, rate-limited):** `POST /sign-up/email`, `POST /sign-in/email`, `POST /sign-out`, `GET /get-session`, `GET /token`, `GET /jwks`, `POST /change-password`. **Disabled (404):** `/update-user`, `/change-email`, `/delete-user`.
 - Sign-up body: `name, email, password, phone, district` required; optional `role` (`user`|`operator`; anything else, including `admin`, is stored as `user`), `farmName` (required when role is `operator`), `address`, `image`. `isVerified` is never accepted (always `false`).
@@ -222,3 +222,51 @@ Callback URLs the server redirects to: `${CLIENT_URL}/payment/success|fail|cance
 
 **`GET /api/users/me`** -> `200 { success:true, user:{ id, name, email, image, role, phone, district, address, farmName, isVerified, createdAt } }`.
 **`PATCH /api/users/me`** body (all optional, **strict**: unknown keys such as `role`, `isVerified`, `email`, `id` -> `400`): `name`, `image` (https URL or empty), `phone` (Bangladesh mobile), `district` (one of 64), `address`, `farmName` (operators only; buyers get `400`). Returns the updated `user`.
+
+## Addendum (Phase 3: crops and batches, implemented; HTTP layer tested locally, real-MongoDB paths unverified)
+
+Contract status stays **`draft`**: orders, payments, stats, admin users/payments, image upload and AI endpoints do not exist yet. The freeze happens when every contracted endpoint exists. Response envelope: `{ success:true, ... }` / `{ success:false, error:{ code, message, details? } }`.
+
+**Crops**
+- `GET /api/crops` (public, ACTIVE crops only): query `category`, `search`, `page` (>=1), `limit` (default 20, max 100, larger values are clamped) -> `{ crops, total, page, limit, totalPages }`.
+- `GET /api/admin/crops` (admin): same plus `status=all|active|inactive`; each crop carries `batchCount`.
+- `POST /api/crops`, `PATCH /api/crops/:id`, `DELETE /api/crops/:id` (admin only; strict bodies). Duplicate name (case-insensitive) -> `409 CONFLICT`. Deleting a crop referenced by any batch -> `409 CROP_IN_USE` with `details:{batchCount}` (deactivate instead). Renaming a crop or changing its category updates the copy on its batches.
+
+**Batches**
+- `GET /api/batches` (public): `search` (title OR crop name, literal substring, case-insensitive), `category`, `district`, `sort` = `latest` (default) | `price-asc` | `price-desc` | `harvest-asc`, `inStock=true`, `page` (>=1), `limit` (default **9**, max **50**, larger values are clamped; `0`, negatives and non-integers -> 400). Open batches only. Response `{ batches, total, page, limit, totalPages }` (`totalPages` is 0 for an empty result). Unknown sort/category/district, repeated parameters and malformed numbers -> `400 VALIDATION_ERROR`. Unknown or bracketed keys (e.g. `search[$ne]=x`) are ignored.
+- `harvest-asc`: upcoming harvest days first (soonest first); open batches whose harvest day has ended come last (I-15). Every sort ends with `_id` so pages never overlap.
+- `GET /api/batches/:id` (public): any status; unknown **or malformed** id -> `404 NOT_FOUND`.
+- Each batch view adds server-computed `soldKg`, `isSoldOut`, `canOrder`, `orderBlockReason` (`NOT_OPEN` | `HARVEST_DATE_PASSED` | `SOLD_OUT`) and `orderClosesAt`. `operatorEmail` is **not** in public views; owner/admin views include it.
+- `POST /api/batches` (verified operator). Body (strict): `cropId, title (5-120), description (20-1500), image (https), district (64 list), harvestDate (YYYY-MM-DD, strictly after today in Asia/Dhaka), totalKg, minOrderKg (whole kg >0, minOrderKg<=totalKg), pricePerKg, deliveryCharge (>0, max 2 decimals)`. Any other key (owner, status, availableKg, names...) -> 400. Errors: `400 INVALID_CROP` (unknown crop), `400 CROP_INACTIVE`, `400 FARM_NAME_REQUIRED` (operator profile has no farm name), `403 OPERATOR_NOT_VERIFIED`. Server sets `status:open`, `availableKg=totalKg`, and copies crop name/category and operator name/email/farm from the account/crop.
+- `PATCH /api/batches/:id` (verified owner; strict, at least one of title, description, image, district, harvestDate, totalKg, pricePerKg, minOrderKg, deliveryCharge): only while `open` (else `409 BATCH_NOT_EDITABLE`); a *changed* harvestDate must be after today; `totalKg` below the sold kg -> `400` (details carry `soldKg`); `availableKg` is adjusted to keep sold kg. Non-owner -> `403 FORBIDDEN`.
+- `PATCH /api/batches/:id/status` (operator owner; verification not required, I-2) body `{status}`: `open->dispatched`, `open->cancelled`, `dispatched->delivered`; anything else `409 INVALID_STATUS_TRANSITION`. Order effects: dispatch confirmed->dispatched; deliver dispatched->delivered; cancel confirmed->cancelled with `refund_pending`, pending/failed->cancelled. Response includes `affectedOrders`.
+- `DELETE /api/batches/:id` (operator owner; verification not required): `409 BATCH_HAS_CONFIRMED_ORDERS` if any confirmed/dispatched/delivered order exists; otherwise pending/failed orders become cancelled and the batch is deleted.
+- **Extra endpoints (I-9):** `GET /api/operator/batches` (operator; own batches, any status, filters `status/search/category/district/page/limit`) and `GET /api/admin/batches` (admin; all batches).
+
+## Addendum (Phase 4: admin user management, implemented; HTTP layer tested locally)
+
+Phase 4 reuses the Phase 2 authentication (BetterAuth + JWT, `/api/auth/*`, `/api/users/me`) unchanged and adds only the admin user endpoints from section 8. All require `verifyToken` then `verifyAdmin` (401 without a valid token, 403 for any other role).
+- `GET /api/admin/users` query `role` (`user|operator|admin`), `search` (name or email, literal, case-insensitive, 1-100 chars), `page` (>=1), `limit` (default **10**, max 50, larger clamped; `0`/negative/non-integer -> 400). Response `{ success, users:[{ id,name,email,image,role,district,farmName,isVerified,createdAt }], total, page, limit, totalPages }`, newest first. Never returns password hashes, sessions, tokens or BetterAuth internals.
+- `GET /api/admin/users/:id` -> `{ user:{ ...list fields, phone, address } }`; unknown **or malformed** id -> `404 NOT_FOUND`.
+- `PATCH /api/admin/users/:id/verify` body strict `{ isVerified: boolean }` (anything else -> 400). Target must be an operator: user/admin accounts (including the caller) -> `409 NOT_AN_OPERATOR`; unknown -> 404; malformed id -> 400. Idempotent. Takes effect on the next request (role/verification are read from the DB per request).
+- **Deliberately not implemented** (user decision, Phase 4 gate): role-change endpoints and editing other users' details. Admin accounts exist only via `npm run bootstrap-admin`; registration can never create an admin.
+
+## Addendum (Phase 5: orders, payments, inventory — implemented; gateway = mocked, MongoDB paths unverified)
+
+Contract status stays **`draft`**: `GET /api/user/stats`, operator/admin stats, `GET /api/admin/payments`, image upload and AI endpoints are not built yet. No endpoint outside the approved contract was added. Per-order dispatch/deliver endpoints do **not** exist by design: the contract moves orders through **`PATCH /api/batches/:id/status`** (Phase 3), which synchronises every order of the batch.
+
+**Buyer (`verifyToken` + strict `verifyUser`: operators and admins get 403, anonymous 401)**
+- `POST /api/orders` body strict `{ batchId, quantityKg, buyerPhone, deliveryAddress, deliveryDistrict }`. `quantityKg` must be a JSON number, whole, > 0. Price, delivery charge, total, status, tranId and buyer identity are server-side only; any extra key -> 400. Errors in check order: `503 PAYMENT_NOT_CONFIGURED` (no order created), `404 NOT_FOUND` (batch), `409 BATCH_NOT_OPEN`, `409 HARVEST_DATE_PASSED` (ordering is open until 23:59:59 on the harvest day, Asia/Dhaka), `409 SOLD_OUT`, `400 VALIDATION_ERROR` (quantity outside `minOrderKg..availableKg`, `details[0]` carries both; or total outside the gateway range 10.00-500000.00 BDT), `502 PAYMENT_GATEWAY_ERROR` (order marked `failed`). `201 { order, gatewayUrl }` where `gatewayUrl` is SSLCommerz's own `GatewayPageURL` (https `*.sslcommerz.com` only). Stock is **not** deducted.
+- `POST /api/orders/:id/retry-payment` owner only (others/unknown/malformed id -> 404). Allowed for `pending|failed` + `unpaid` while the batch is still orderable for the same quantity; else `409 ORDER_NOT_RETRYABLE` with `details.reason`. Rotates `tranId` (old id kept in `previousTranIds`), status `pending`, re-initialises. Two simultaneous retries: exactly one wins.
+- `GET /api/orders/my` (`status`, `page`, `limit` default 10 max 50 clamped) -> `{ orders, total, page, limit, totalPages }`; `GET /api/orders/:id`; `GET /api/orders/by-tran/:tranId` (current **or earlier** attempt id). Another buyer's order, unknown or malformed ids -> **404**.
+- `GET /api/payments/my` (`status` VALID|FAILED|CANCELLED, `page`, `limit`) -> `{ payments:[{ id, orderId, batchId, cropName, tranId, amount, currency, cardType, status, createdAt }], … }` (no valId, no emails).
+- Order view fields: `id, batchId, batchTitle, cropName, image, harvestDate, farmName, buyerName, buyerPhone, deliveryAddress, deliveryDistrict, quantityKg, pricePerKg, deliveryCharge, totalAmount, status, paymentStatus, refundReason, tranId, createdAt`. **New field `refundReason`** (`INVENTORY_UNAVAILABLE` | `BATCH_CANCELLED` | null).
+
+**Operator** `GET /api/batches/:id/orders` (`verifyOperator`, verification not required; non-owner 403, unknown 404, malformed 400): `{ batch, summary:{ totalOrders, kgSold, kgLeft, revenue }, orders:[…no buyer email…], total, page, limit, totalPages }`; `kgSold`/`revenue` count **paid** orders only.
+
+**Gateway callbacks (public, form-encoded, no cookies)** `POST /api/payment/success|fail|cancel|ipn`
+- Only `tran_id` (and `val_id` for success) are read; every other body field (status, amount, currency…) is ignored. Success is accepted **only** if the server-side Validation API returns: status `VALID|VALIDATED`, the same `tran_id` as the callback, the same `val_id`, `currency_type` `BDT`, and `amount` (and `currency_amount` when present) equal to the order total **in integer paisa**.
+- Outcomes -> always **`303 ${CLIENT_URL}/payment/{success|fail|cancel}?tranId=…`** (`/payment/fail` without a query for unknown/garbage input). `ipn` always `200`.
+- Validation mismatch/negative: FAILED ledger row + order `failed` (still retryable); stock untouched. Validation API **unreachable**: no state change at all (order stays `pending`; IPN or a repeated callback can still settle it).
+- Validated: one transaction inserts the VALID payment and runs the conditional stock update; `confirmed/paid`, or - if the kg cannot be reserved (sold out, batch no longer open) - `cancelled/refund_pending`, `refundReason=INVENTORY_UNAVAILABLE`, VALID payment kept. A validated payment on an order already cancelled by the operator -> `refund_pending`, `BATCH_CANCELLED`. No refund is executed by this app; `refund_pending` only means "owed".
+- Duplicates are idempotent (second VALID for a tranId changes nothing). A second validated payment for an already-paid order is stored but never decrements stock again.

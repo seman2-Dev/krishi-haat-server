@@ -14,12 +14,31 @@ import { AUTH_BASE_PATH, JWT_AUDIENCE, authIssuer } from './auth/auth.js';
 import { createTokenVerifier } from './auth/tokenVerifier.js';
 import { createAuthMiddlewares } from './middlewares/auth.js';
 import { authLimiter, globalLimiter } from './middlewares/rateLimit.js';
+import { createOrderService } from './modules/order/order.service.js';
+import { createOrderRouter } from './modules/order/order.routes.js';
+import type { OrderRepo } from './modules/order/order.repo.js';
+import { createPaymentService } from './modules/payment/payment.service.js';
+import { createPaymentRouter } from './modules/payment/payment.routes.js';
+import type { GatewayClient } from './modules/payment/sslcommerz.client.js';
+import { createAdminUserRouter } from './modules/user/admin.routes.js';
 import type { UserRepo } from './modules/user/user.repo.js';
 import { createUserRouter } from './modules/user/user.routes.js';
+import type { CropRepo } from './modules/crop/crop.repo.js';
+import type { BatchRepo } from './modules/batch/batch.repo.js';
+import { createCropService } from './modules/crop/crop.service.js';
+import { createCropRouter } from './modules/crop/crop.routes.js';
+import { createBatchService } from './modules/batch/batch.service.js';
+import { createBatchRouter } from './modules/batch/batch.routes.js';
 
 export interface AppDeps {
   auth: Auth;
   users: UserRepo;
+  orders: OrderRepo;
+  gateway: GatewayClient;
+  crops: CropRepo;
+  batches: BatchRepo;
+  /** Test hook: fixed clock for date rules. */
+  now?: () => Date;
   /** Test hook: lower the rate limits. */
   limits?: { global?: number; auth?: number };
 }
@@ -59,6 +78,15 @@ export function createApp(env: Env, deps: AppDeps): Express {
   });
 
   app.use('/api/users', createUserRouter({ mw, users: deps.users }));
+  app.use('/api/admin', createAdminUserRouter({ mw, users: deps.users }));
+  const cropSvc = createCropService({ crops: deps.crops, batches: deps.batches });
+  const batchSvc = createBatchService({ batches: deps.batches, crops: deps.crops, now: deps.now });
+  app.use('/api', createCropRouter({ mw, svc: cropSvc }));
+  app.use('/api', createBatchRouter({ mw, svc: batchSvc }));
+  const orderSvc = createOrderService({ orders: deps.orders, batches: deps.batches, gateway: deps.gateway, env, now: deps.now });
+  app.use('/api', createOrderRouter({ mw, svc: orderSvc }));
+  const paymentSvc = createPaymentService({ orders: deps.orders, gateway: deps.gateway, logger });
+  app.use('/api/payment', createPaymentRouter({ svc: paymentSvc, clientUrl: env.CLIENT_URL, logger }));
 
   app.use(notFound);
   app.use(createErrorHandler(logger, env.NODE_ENV === 'production'));

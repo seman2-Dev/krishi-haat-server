@@ -31,11 +31,18 @@ const schema = z
     GOOGLE_CLIENT_SECRET: z.string().min(1).optional(),
     /** Set to 'false' to turn BetterAuth adapter transactions off (needed only for a standalone, non-replica-set MongoDB in local dev). */
     AUTH_DB_TRANSACTIONS: z.enum(['true', 'false']).default('true'),
+    /** SSLCommerz store credentials (server-only). All three optional: without the pair, order creation answers 503 PAYMENT_NOT_CONFIGURED. */
+    SSLCOMMERZ_STORE_ID: z.string().min(1).max(30).optional(),
+    SSLCOMMERZ_STORE_PASSWORD: z.string().min(1).max(30).optional(),
+    SSLCOMMERZ_IS_LIVE: z.enum(['true', 'false']).default('false'),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
   })
   .superRefine((env, ctx) => {
     if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(env.GOOGLE_CLIENT_SECRET)) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['GOOGLE_CLIENT_ID'], message: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET must be set together' });
+    }
+    if (Boolean(env.SSLCOMMERZ_STORE_ID) !== Boolean(env.SSLCOMMERZ_STORE_PASSWORD)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['SSLCOMMERZ_STORE_ID'], message: 'SSLCOMMERZ_STORE_ID and SSLCOMMERZ_STORE_PASSWORD must be set together' });
     }
     for (const o of env.CORS_ORIGINS) {
       let ok: boolean;
