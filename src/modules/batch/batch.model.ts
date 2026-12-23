@@ -1,4 +1,4 @@
-import { Schema, model, models, type InferSchemaType, type Model } from 'mongoose';
+import mongoose, { Schema, model, type InferSchemaType, type Model } from 'mongoose';
 import { BATCH_STATUSES, CROP_CATEGORIES, DISTRICTS } from '../../config/constants.js';
 
 const positive = (label: string) => ({ validator: (v: number) => v > 0, message: `${label} must be greater than 0` });
@@ -45,4 +45,4 @@ batchSchema.index({ operatorEmail: 1, createdAt: -1 });
 batchSchema.index({ cropId: 1 });
 
 export type BatchDoc = InferSchemaType<typeof batchSchema>;
-export const Batch: Model<BatchDoc> = (models.Batch as Model<BatchDoc>) ?? model<BatchDoc>('Batch', batchSchema);
+export const Batch: Model<BatchDoc> = (mongoose.models.Batch as Model<BatchDoc>) ?? model<BatchDoc>('Batch', batchSchema);

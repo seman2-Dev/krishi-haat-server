@@ -270,3 +270,21 @@ Contract status stays **`draft`**: `GET /api/user/stats`, operator/admin stats, 
 - Validation mismatch/negative: FAILED ledger row + order `failed` (still retryable); stock untouched. Validation API **unreachable**: no state change at all (order stays `pending`; IPN or a repeated callback can still settle it).
 - Validated: one transaction inserts the VALID payment and runs the conditional stock update; `confirmed/paid`, or - if the kg cannot be reserved (sold out, batch no longer open) - `cancelled/refund_pending`, `refundReason=INVENTORY_UNAVAILABLE`, VALID payment kept. A validated payment on an order already cancelled by the operator -> `refund_pending`, `BATCH_CANCELLED`. No refund is executed by this app; `refund_pending` only means "owed".
 - Duplicates are idempotent (second VALID for a tranId changes nothing). A second validated payment for an already-paid order is stored but never decrements stock again.
+
+## Addendum (Final completion: stats, uploads, AI, profile completion, date clarification)
+
+**F-2 resolution (dates).** The wire format of `harvestDate`, `orderClosesAt` and `createdAt` in responses is an **ISO-8601 instant** (the harvest day is stored as 00:00 Asia/Dhaka, e.g. `2027-01-09T18:00:00.000Z` is 10 Jan in Dhaka). Section 10's "calendar day" describes the business rule and the **request** format (`YYYY-MM-DD`, parsed as a Dhaka day). Public batch views now also carry **`harvestDay`** (`YYYY-MM-DD`, Dhaka), so clients never derive the day from the instant. Both fields are covered by tests.
+
+**F-3 resolution (profile completion).** `GET /api/users/me` also returns `profileComplete: boolean` and `missingProfileFields: ('phone'|'district')[]` (operators additionally `farmName`). Completion uses the existing strict `PATCH /api/users/me` (role/email/isVerified remain unwritable). No auth rule was loosened.
+
+**Stats** (all computed with MongoDB aggregation; operators/buyers see only their own data, taken from the token):
+- `GET /api/user/stats` (`verifyToken, verifyUser`) → `{ success, stats }` (order counts by status, total spent = VALID payments, refund-pending amount separate)
+- `GET /api/operator/stats` (`verifyToken, verifyOperator()`) → `{ success, stats, isVerified }`
+- `GET /api/admin/stats` (`verifyToken, verifyAdmin`) → `{ success, stats, chart:{type:'revenueByCategory', data:[...]} }`
+- `GET /api/admin/payments` (`verifyAdmin`) → paginated ledger + `totalValidRevenue` (refund-pending reported separately).
+
+**Uploads.** `POST /api/uploads/image` (`verifyToken, verifyAccount`: any signed-in account; rate-limited), multipart field `image`, ≤ 2 MB, real type sniffed from magic bytes (jpeg/png/webp), forwarded to ImgBB with the key kept server-side → `{ success, url }`. `503 UPLOAD_NOT_CONFIGURED` when `IMGBB_API_KEY` is unset.
+
+**AI** is implemented exactly as section 9. Env: `GEMINI_API_KEY`, `GEMINI_MODEL` (default `gemini-2.5-flash`; **confirm the model id in your Google AI Studio account**), `AI_PUBLIC_ENABLED`.
+
+**Seed.** `npm run seed` (see README) creates demo data; it is a dev/demo tool, not an API.

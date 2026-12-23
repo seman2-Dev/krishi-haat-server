@@ -1,3 +1,9 @@
+import { createUploadRouter, type ImageHost } from './modules/upload/upload.js';
+import { createAiRouter } from './modules/ai/ai.routes.js';
+import { createAiService } from './modules/ai/ai.service.js';
+import type { AiClient } from './modules/ai/ai.client.js';
+import { createStatsRouter } from './modules/stats/stats.routes.js';
+import type { StatsRepo } from './modules/stats/stats.repo.js';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
@@ -37,10 +43,13 @@ export interface AppDeps {
   gateway: GatewayClient;
   crops: CropRepo;
   batches: BatchRepo;
+  stats: StatsRepo;
+  ai: AiClient;
+  imageHost: ImageHost;
   /** Test hook: fixed clock for date rules. */
   now?: () => Date;
   /** Test hook: lower the rate limits. */
-  limits?: { global?: number; auth?: number };
+  limits?: { global?: number; auth?: number; ai?: { public?: number; buyer?: number } };
 }
 
 /** App factory: testable without listen(), and reusable by a serverless entry. */
@@ -85,6 +94,10 @@ export function createApp(env: Env, deps: AppDeps): Express {
   app.use('/api', createBatchRouter({ mw, svc: batchSvc }));
   const orderSvc = createOrderService({ orders: deps.orders, batches: deps.batches, gateway: deps.gateway, env, now: deps.now });
   app.use('/api', createOrderRouter({ mw, svc: orderSvc }));
+  const aiSvc = createAiService({ ai: deps.ai, batches: deps.batches, enabled: env.AI_PUBLIC_ENABLED === 'true', now: deps.now });
+  app.use('/api/ai', createAiRouter({ mw, svc: aiSvc, limits: deps.limits?.ai }));
+  app.use('/api/uploads', createUploadRouter({ mw, host: deps.imageHost }));
+  app.use('/api', createStatsRouter({ mw, stats: deps.stats }));
   const paymentSvc = createPaymentService({ orders: deps.orders, gateway: deps.gateway, logger });
   app.use('/api/payment', createPaymentRouter({ svc: paymentSvc, clientUrl: env.CLIENT_URL, logger }));
 

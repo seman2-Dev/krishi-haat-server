@@ -17,7 +17,11 @@
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
     "bootstrap-admin": "tsx src/scripts/bootstrap-admin.ts",
-    "bootstrap-admin:prod": "node dist/scripts/bootstrap-admin.js"
+    "bootstrap-admin:prod": "node dist/scripts/bootstrap-admin.js",
+    "boot:check": "node scripts/boot-check.mjs",
+    "boot:check:import": "node scripts/boot-check.mjs --import-only",
+    "seed": "tsx src/scripts/seed.ts",
+    "seed:prod": "node dist/scripts/seed.js"
   },
   "dependencies": {
     "better-auth": "^1.7.31",
@@ -27,15 +31,17 @@
     "express-rate-limit": "^8.7.6",
     "helmet": "^9.0.0",
     "jose": "^6.3.1",
-    "mongoose": "^8.24.15",
+    "mongoose": "^9.13.6",
+    "multer": "^2.5.0",
     "pino": "^10.4.0",
     "pino-http": "^11.0.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
+    "@types/multer": "^2.3.0",
     "@types/node": "^26.6.12",
     "@types/supertest": "^7.2.1",
     "eslint": "^10.17.0",
@@ -46,5 +52,8 @@
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.76.0",
     "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "mongodb": "6.22.0"
   }
 }

@@ -35,6 +35,12 @@ const schema = z
     SSLCOMMERZ_STORE_ID: z.string().min(1).max(30).optional(),
     SSLCOMMERZ_STORE_PASSWORD: z.string().min(1).max(30).optional(),
     SSLCOMMERZ_IS_LIVE: z.enum(['true', 'false']).default('false'),
+    /** Gemini (server-only). Without a key the AI endpoints answer 503 AI_DISABLED; model id is configurable because model names change. */
+    GEMINI_API_KEY: z.string().min(1).optional(),
+    GEMINI_MODEL: z.string().min(1).default('gemini-2.5-flash'),
+    AI_PUBLIC_ENABLED: z.enum(['true', 'false']).default('true'),
+    /** ImgBB (server-only) for POST /api/uploads/image. */
+    IMGBB_API_KEY: z.string().min(1).optional(),
     LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).optional(),
   })
   .superRefine((env, ctx) => {

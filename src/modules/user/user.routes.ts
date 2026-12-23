@@ -8,6 +8,9 @@ import { updateProfileSchema } from './user.validation.js';
 const publicUser = (u: AppUser) => ({
   id: u.id, name: u.name, email: u.email, image: u.image ?? null, role: u.role, phone: u.phone ?? null,
   district: u.district ?? null, address: u.address ?? null, farmName: u.farmName ?? null, isVerified: u.isVerified, createdAt: u.createdAt ?? null,
+  /** F-3: Google sign-ups have no phone/district. Buyers need both to order; operators also need farmName. */
+  profileComplete: Boolean(u.phone && u.district && (u.role !== 'operator' || u.farmName)),
+  missingProfileFields: [!u.phone && 'phone', !u.district && 'district', u.role === 'operator' && !u.farmName && 'farmName'].filter(Boolean) as string[],
 });
 
 export function createUserRouter(deps: { mw: AuthMiddlewares; users: UserRepo }): Router {

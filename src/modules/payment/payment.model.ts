@@ -1,4 +1,4 @@
-import { Schema, model, models, type InferSchemaType, type Model } from 'mongoose';
+import mongoose, { Schema, model, type InferSchemaType, type Model } from 'mongoose';
 import { PAYMENT_STATUSES } from '../../config/constants.js';
 
 /** Immutable ledger: documents are inserted once and never edited or deleted by the application. */
@@ -28,4 +28,4 @@ paymentSchema.index({ status: 1, createdAt: -1 });
 paymentSchema.index({ orderId: 1 });
 
 export type PaymentDoc = InferSchemaType<typeof paymentSchema>;
-export const Payment: Model<PaymentDoc> = (models.Payment as Model<PaymentDoc>) ?? model<PaymentDoc>('Payment', paymentSchema);
+export const Payment: Model<PaymentDoc> = (mongoose.models.Payment as Model<PaymentDoc>) ?? model<PaymentDoc>('Payment', paymentSchema);

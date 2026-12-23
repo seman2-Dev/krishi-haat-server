@@ -42,7 +42,7 @@ export function createTokenVerifier(opts: { getJwks: GetJwks; issuer: string; au
       try {
         result = await verifyOnce(token, false);
       } catch (err) {
-        const canRefresh = err instanceof errors.JWKSNoMatchingKey && Date.now() - fetchedAt > refreshMinMs;
+        const canRefresh = err instanceof errors.JWKSNoMatchingKey && Date.now() - fetchedAt >= refreshMinMs;
         if (!canRefresh) throw err;
         result = await verifyOnce(token, true);
       }

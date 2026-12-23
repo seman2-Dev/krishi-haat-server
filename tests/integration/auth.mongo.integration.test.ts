@@ -1,3 +1,6 @@
+import { createImgbbHost } from '../../src/modules/upload/upload.js';
+import { createGeminiClient } from '../../src/modules/ai/ai.client.js';
+import { mongooseStatsRepo } from '../../src/modules/stats/stats.repo.js';
 import mongoose, { Types } from 'mongoose';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -31,7 +34,7 @@ describe.skipIf(!hasMongo)('BetterAuth on the MongoDB adapter (real replica set)
     await connectTestDb();
     const env = testEnv();
     auth = createAuth(env, mongoAuthDatabase(env));
-    app = createApp(env, { auth, users: mongooseUserRepo, crops: mongooseCropRepo, batches: mongooseBatchRepo, orders: mongooseOrderRepo, gateway: createSslcommerzClient(env), limits: { global: 100000, auth: 100000 } });
+    app = createApp(env, { auth, users: mongooseUserRepo, crops: mongooseCropRepo, batches: mongooseBatchRepo, stats: mongooseStatsRepo, ai: createGeminiClient({ model: 'x' }), imageHost: createImgbbHost(undefined), orders: mongooseOrderRepo, gateway: createSslcommerzClient(env), limits: { global: 100000, auth: 100000 } });
   });
   afterAll(dropAndDisconnect);
 

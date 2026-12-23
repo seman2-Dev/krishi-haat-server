@@ -4,6 +4,9 @@ import { createApp } from '../../src/app.js';
 import { createAuth } from '../../src/auth/auth.js';
 import { buildUserFilter, toAppUser, type AppUser, type ProfilePatch, type UserRepo } from '../../src/modules/user/user.repo.js';
 import { testEnv } from '../helpers.js';
+import { createMockImageHost } from './mockAi.js';
+import { createMockAi } from './mockAi.js';
+import { createFakeStatsRepo } from './fakeStats.js';
 import { createFakeOrderRepo, createMockGateway } from './fakeOrders.js';
 import { createFakeBatchRepo, createFakeCropRepo, emptyStore } from './fakeRepos.js';
 
@@ -54,7 +57,7 @@ export function createMemoryUserRepo(db: MemoryDb): UserRepo {
 
 export const FIXED_NOW = new Date('2026-12-19T08:00:00Z'); // 14:00 on 19 Dec 2026 in Dhaka
 
-export function makeTestApp(over: Record<string, string> = {}, limits?: { global?: number; auth?: number }, now: () => Date = () => FIXED_NOW) {
+export function makeTestApp(over: Record<string, string> = {}, limits?: { global?: number; auth?: number; ai?: { public?: number; buyer?: number } }, now: () => Date = () => FIXED_NOW) {
   const env = testEnv(over);
   const db: MemoryDb = { users: [], session: [], account: [], verification: [], jwks: [] };
   const auth = createAuth(env, memoryAdapter(db));
@@ -63,9 +66,12 @@ export function makeTestApp(over: Record<string, string> = {}, limits?: { global
   const crops = createFakeCropRepo(store);
   const batches = createFakeBatchRepo(store);
   const orders = createFakeOrderRepo(store);
+  const stats = createFakeStatsRepo(store, db);
+  const ai = createMockAi();
+  const imageHost = createMockImageHost();
   const gateway = createMockGateway();
-  const app: Express = createApp(env, { auth, users, crops, batches, orders, gateway, now, limits: { global: 100000, auth: 100000, ...limits } });
-  return { app, auth, db, env, users, store, crops, batches, orders, gateway };
+  const app: Express = createApp(env, { auth, users, crops, batches, orders, stats, ai, imageHost, gateway, now, limits: { global: 100000, auth: 100000, ...limits } });
+  return { app, auth, db, env, users, store, crops, batches, orders, stats, ai, imageHost, gateway };
 }
 export type TestApp = ReturnType<typeof makeTestApp>;
 export type { AppUser };

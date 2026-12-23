@@ -51,3 +51,10 @@ The auth runtime tests pass here, but on BetterAuth's in-memory adapter. The Mon
 4. **External SSLCommerz sandbox (PENDING, needs you):** nothing has run against the real gateway.
 
 **How to verify after pushing:** CI (`.github/workflows/ci.yml`) already starts a mongo:7 replica set and runs `npm run test:integration`; the step must report 0 skipped and 0 failed. For the sandbox: create a free SSLCommerz sandbox store, set `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_LIVE=false` and a public `SERVER_PUBLIC_URL` **only in your host's dashboard / local .env** (never in chat or git), place an order, pay with the sandbox test card, and paste the resulting order + payment JSON (no credentials).
+
+## Final completion additions
+- **F-1 (boot crash) fixed and guarded:** `scripts/boot-check.mjs --import-only` imports every compiled module (runs locally, passes); the full mode spawns `node dist/server.js`, checks `/api/health` and clean SIGTERM exit and needs `MONGODB_URI` (CI runs it against the replica set; **not run locally: no mongod here**). Regression unit test `tests/unit/esmInterop.test.ts`.
+- **LOCAL:** `stats.api` (buyer/operator/admin stats, ownership scoping), `ai.api` (privacy refusal without a model call, validation, rate limits, hallucinated ids dropped, kill switch, safe errors; **mock Gemini only**), `upload.profile` (magic-byte sniffing, size cap, profileComplete), `seedData` (demo plan consistency).
+- **Flaky test root-caused, not re-run:** `tokenVerifier` "re-fetches the JWKS once on an unknown kid" depended on a same-millisecond boundary (`>` vs `>=` in the refresh throttle); fixed in `src/auth/tokenVerifier.ts`. Three consecutive full runs passed.
+- **Totals (2026-12-22): 320 unit tests pass (26 files)**; MongoDB integration tests remain WRITTEN, UNVERIFIED until the user's CI run.
+- **Still PENDING (need your accounts):** MongoDB replica-set tests and concurrency suite (CI), BetterAuth on Mongo, Google login, SSLCommerz sandbox, real Gemini, real ImgBB, Vercel POC.

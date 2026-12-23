@@ -1,4 +1,4 @@
-import { Schema, model, models, type InferSchemaType, type Model } from 'mongoose';
+import mongoose, { Schema, model, type InferSchemaType, type Model } from 'mongoose';
 import { CROP_CATEGORIES } from '../../config/constants.js';
 
 const httpsUrl = { validator: (v: string) => /^https:\/\/\S+$/i.test(v), message: 'image must be an https URL' };
@@ -20,4 +20,4 @@ cropSchema.index({ name: 1 }, { unique: true, collation: { locale: 'en', strengt
 cropSchema.index({ category: 1, isActive: 1 });
 
 export type CropDoc = InferSchemaType<typeof cropSchema>;
-export const Crop: Model<CropDoc> = (models.Crop as Model<CropDoc>) ?? model<CropDoc>('Crop', cropSchema);
+export const Crop: Model<CropDoc> = (mongoose.models.Crop as Model<CropDoc>) ?? model<CropDoc>('Crop', cropSchema);

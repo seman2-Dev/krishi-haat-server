@@ -1,4 +1,4 @@
-import { Schema, model, models, type InferSchemaType, type Model } from 'mongoose';
+import mongoose, { Schema, model, type InferSchemaType, type Model } from 'mongoose';
 import { BD_PHONE_REGEX, DISTRICTS, ORDER_STATUSES, PAYMENT_STATUSES_ORDER, REFUND_REASONS } from '../../config/constants.js';
 
 const orderSchema = new Schema(
@@ -58,4 +58,4 @@ orderSchema.index({ batchId: 1, status: 1 });
 orderSchema.index({ operatorEmail: 1, createdAt: -1 });
 
 export type OrderDoc = InferSchemaType<typeof orderSchema>;
-export const Order: Model<OrderDoc> = (models.Order as Model<OrderDoc>) ?? model<OrderDoc>('Order', orderSchema);
+export const Order: Model<OrderDoc> = (mongoose.models.Order as Model<OrderDoc>) ?? model<OrderDoc>('Order', orderSchema);

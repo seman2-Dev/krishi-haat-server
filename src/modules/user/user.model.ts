@@ -1,4 +1,4 @@
-import { Schema, model, models, type InferSchemaType, type Model } from 'mongoose';
+import mongoose, { Schema, model, type InferSchemaType, type Model } from 'mongoose';
 import { BD_PHONE_REGEX, DISTRICTS, ROLES } from '../../config/constants.js';
 
 /**
@@ -26,4 +26,4 @@ userSchema.index({ role: 1, createdAt: -1 });
 userSchema.index({ role: 1, isVerified: 1 });
 
 export type UserDoc = InferSchemaType<typeof userSchema>;
-export const User: Model<UserDoc> = (models.User as Model<UserDoc>) ?? model<UserDoc>('User', userSchema);
+export const User: Model<UserDoc> = (mongoose.models.User as Model<UserDoc>) ?? model<UserDoc>('User', userSchema);

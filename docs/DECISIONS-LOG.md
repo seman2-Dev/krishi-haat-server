@@ -197,3 +197,11 @@ At Phase 4: find candidates, read each Unsplash photo page to confirm it exists,
 - **D-31 Total range guard:** totals outside 10.00-500000.00 BDT return a clear 400 instead of a gateway failure (gateway limit).
 - **D-32 Operator order list shows all statuses** (pending/failed included, status visible); summary counts paid orders only (I-11 family). Buyer email is withheld.
 - **D-33 Single decrement path** enforced by a static test (`tests/unit/inventory.guard.test.ts`).
+
+### 3.11 Final completion decisions (2026-12-22)
+- **D-34 F-1:** `import mongoose, { Schema, model } from 'mongoose'` + `mongoose.models.X ?? model(...)` (mongoose is CommonJS; `models` is not a valid ESM named export). Guarded by `boot:check:import` locally and `boot:check` in CI.
+- **D-35 F-2:** wire format stays an ISO instant; added `harvestDay` (YYYY-MM-DD, Dhaka) to batch views; contract clarified.
+- **D-36 F-3:** `profileComplete`/`missingProfileFields` on `/users/me`; completion through the existing strict PATCH.
+- **D-37 mongodb override 6.22.0** for GHSA-77w5-j825-v4qm; remaining advisories documented in `DEPENDENCY-AUDIT.md` (no non-breaking fix).
+- **D-38 Flaky JWKS test** fixed at root (`>=` boundary in the refresh throttle).
+- **D-39 Seed** is a separate dev/demo script; demo ledger rows are not real payments; passwords come from env, never the repo.
