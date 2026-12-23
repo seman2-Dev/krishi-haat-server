@@ -57,14 +57,14 @@ async function main() {
     byKey[p.key] = { name: p.name, email };
   }
 
-  const cropIds = new Map<string, unknown>();
+  const cropIds = new Map<string, import('mongoose').Types.ObjectId>();
   for (const c of SEED_CROPS) {
     const doc = await Crop.findOneAndUpdate({ name: c.name }, { $set: { ...c, isActive: true } }, { upsert: true, new: true, collation: { locale: 'en', strength: 2 } });
-    cropIds.set(c.name, doc._id);
+    cropIds.set(c.name, doc._id as import('mongoose').Types.ObjectId);
   }
 
   // Replace previous demo batches/orders/payments (only SEED- orders and the batches they hang off).
-  const oldBatchIds = (await Batch.find({ operatorEmail: { $in: [DEMO_EMAILS.operatorA, DEMO_EMAILS.operatorB] } }, { _id: 1 })).map((d) => d._id);
+  const oldBatchIds = (await Batch.find({ operatorEmail: { $in: [DEMO_EMAILS.operatorA, DEMO_EMAILS.operatorB] } }, { _id: 1 })).map((d) => d._id as import('mongoose').Types.ObjectId);
   await Payment.deleteMany({ tranId: /^SEED-/ });
   await Order.deleteMany({ tranId: /^SEED-/ });
   await Batch.deleteMany({ _id: { $in: oldBatchIds } });
@@ -75,11 +75,13 @@ async function main() {
   for (const s of SEED_BATCHES) {
     const op = byKey[s.operator]!;
     const crop = SEED_CROPS.find((c) => c.name === s.crop)!;
+    const cropId = cropIds.get(s.crop);
+    if (!cropId) throw new Error(`Missing seeded crop id for ${s.crop}`);
     const harvest = new Date(today.getTime() + s.daysFromToday * 86_400_000);
     const doc = await Batch.create({
-      cropId: cropIds.get(s.crop), cropName: crop.name, category: crop.category, title: s.title,
+      cropId, cropName: crop.name, category: crop.category, title: s.title,
       description: `${s.title}. Grown and packed by ${op.name}; delivered across Bangladesh.`, image: crop.image,
-      district: s.district, harvestDate: harvest, totalKg: s.totalKg, availableKg: s.totalKg - (sold.get(s.key) ?? 0),
+      district: s.district as import('../modules/batch/batch.model.js').BatchDoc['district'], harvestDate: harvest, totalKg: s.totalKg, availableKg: s.totalKg - (sold.get(s.key) ?? 0),
       pricePerKg: s.pricePerKg, minOrderKg: s.minOrderKg, deliveryCharge: s.deliveryCharge,
       status: s.kind === 'soldout' ? 'open' : s.kind,
       operatorName: op.name, operatorEmail: op.email, farmName: s.operator === 'operatorA' ? 'Rahim Orchards' : 'Salma Agro Farm',
@@ -95,12 +97,12 @@ async function main() {
     const tranId = `SEED-${String(n).padStart(4, '0')}`;
     const total = o.qty * bd.pricePerKg + bd.deliveryCharge;
     const paid = o.kind.startsWith('paid-');
-    const state = o.kind === 'paid-confirmed' ? { status: 'confirmed', paymentStatus: 'paid' }
-      : o.kind === 'paid-dispatched' ? { status: 'dispatched', paymentStatus: 'paid' }
-      : o.kind === 'paid-delivered' ? { status: 'delivered', paymentStatus: 'paid' }
-      : o.kind === 'pending' ? { status: 'pending', paymentStatus: 'unpaid' }
-      : o.kind === 'failed' ? { status: 'failed', paymentStatus: 'unpaid' }
-      : { status: 'cancelled', paymentStatus: 'refund_pending', refundReason: 'BATCH_CANCELLED' };
+    const state = o.kind === 'paid-confirmed' ? { status: 'confirmed' as const, paymentStatus: 'paid' as const }
+      : o.kind === 'paid-dispatched' ? { status: 'dispatched' as const, paymentStatus: 'paid' as const }
+      : o.kind === 'paid-delivered' ? { status: 'delivered' as const, paymentStatus: 'paid' as const }
+      : o.kind === 'pending' ? { status: 'pending' as const, paymentStatus: 'unpaid' as const }
+      : o.kind === 'failed' ? { status: 'failed' as const, paymentStatus: 'unpaid' as const }
+      : { status: 'cancelled' as const, paymentStatus: 'refund_pending' as const, refundReason: 'BATCH_CANCELLED' as const };
     const order = await Order.create({
       batchId: bd._id, batchTitle: bd.title, cropName: bd.cropName, image: bd.image, harvestDate: bd.harvestDate,
       operatorEmail: bd.operatorEmail, farmName: bd.farmName, buyerName: buyer.name, buyerEmail: buyer.email,

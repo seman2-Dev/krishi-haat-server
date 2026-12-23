@@ -21,7 +21,7 @@ export const updateCropSchema = createCropSchema
   .strict()
   .refine((v) => Object.keys(v).length > 0, 'Provide at least one field to update');
 
-const searchParam = z.string({ invalid_type_error: 'search must be a single value' }).trim().max(100);
+const searchParam = z.string({ error: 'search must be a single value' }).trim().max(100);
 const categoryParam = z.enum(CROP_CATEGORIES);
 
 export const publicCropQuerySchema = paginationSchema(20, 100).extend({

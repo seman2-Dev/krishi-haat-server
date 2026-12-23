@@ -7,7 +7,7 @@ import { objectIdSchema, paginationSchema } from '../../utils/http.js';
 export const createOrderSchema = z
   .object({
     batchId: objectIdSchema,
-    quantityKg: z.number({ invalid_type_error: 'quantityKg must be a number' }).int('quantityKg must be a whole number').positive('quantityKg must be greater than 0').max(1_000_000),
+    quantityKg: z.number({ error: 'quantityKg must be a number' }).int('quantityKg must be a whole number').positive('quantityKg must be greater than 0').max(1_000_000),
     buyerPhone: phoneSchema,
     deliveryAddress: z.string().trim().min(5).max(300),
     deliveryDistrict: districtSchema,

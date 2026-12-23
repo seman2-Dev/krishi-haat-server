@@ -17,7 +17,7 @@ export const phoneSchema = z
   .refine((v) => BD_PHONE_REGEX.test(v), 'Invalid Bangladesh mobile number');
 
 export const districtSchema = z.enum(DISTRICTS as unknown as [string, ...string[]], {
-  errorMap: () => ({ message: 'District must be one of the 64 districts of Bangladesh' }),
+  error: () => 'District must be one of the 64 districts of Bangladesh',
 });
 
 /** Email sign-up body as accepted by this app. `role` may be anything; the create hook coerces it. isVerified is never accepted. */

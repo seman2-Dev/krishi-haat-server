@@ -4,11 +4,11 @@ import { objectIdSchema, paginationSchema } from '../../utils/http.js';
 import { parseDhakaDate } from '../../utils/dhakaDate.js';
 
 const positiveInt = (label: string, max: number) =>
-  z.number({ invalid_type_error: `${label} must be a number` }).int(`${label} must be a whole number`).positive(`${label} must be greater than 0`).max(max);
+  z.number({ error: `${label} must be a number` }).int(`${label} must be a whole number`).positive(`${label} must be greater than 0`).max(max);
 
 const money = (label: string, max: number) =>
   z
-    .number({ invalid_type_error: `${label} must be a number` })
+    .number({ error: `${label} must be a number` })
     .positive(`${label} must be greater than 0`)
     .max(max)
     .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, `${label} can have at most 2 decimal places`);
@@ -39,7 +39,7 @@ export const updateBatchSchema = z.object(fields).partial().strict()
 
 export const statusBodySchema = z.object({ status: z.enum(['dispatched', 'delivered', 'cancelled']) }).strict();
 
-const searchParam = z.string({ invalid_type_error: 'search must be a single value' }).trim().max(100);
+const searchParam = z.string({ error: 'search must be a single value' }).trim().max(100);
 
 export const SORTS = ['latest', 'price-asc', 'price-desc', 'harvest-asc'] as const;
 export type SortKey = (typeof SORTS)[number];

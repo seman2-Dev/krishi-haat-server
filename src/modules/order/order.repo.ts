@@ -87,14 +87,14 @@ const toPayment = (d: Raw): PaymentRecord => ({
 const isDup = (e: unknown) => (e as { code?: number } | null)?.code === 11000;
 
 const paymentRow = (o: OrderRecord, tranId: string, status: PaymentRecord['status'], extra: Record<string, unknown> = {}) => ({
-  orderId: oid(o.id), batchId: oid(o.batchId), tranId, amount: o.totalAmount, currency: 'BDT', status, buyerEmail: o.buyerEmail,
+  orderId: oid(o.id), batchId: oid(o.batchId), tranId, amount: o.totalAmount, currency: 'BDT' as const, status, buyerEmail: o.buyerEmail,
   operatorEmail: o.operatorEmail, cropName: o.cropName, ...extra,
 });
 
 export const mongooseOrderRepo: OrderRepo = {
   async create(data) {
     try {
-      const doc = await Order.create({ ...data, batchId: oid(data.batchId) });
+      const doc = await Order.create({ ...data, deliveryDistrict: data.deliveryDistrict as import('./order.model.js').OrderDoc['deliveryDistrict'], batchId: oid(data.batchId) } as Parameters<typeof Order.create>[0]);
       return toOrder(doc.toObject() as unknown as Raw);
     } catch (e) {
       if (isDup(e)) throw new ApiError(409, 'CONFLICT', 'Transaction id collision, please retry');
@@ -188,7 +188,7 @@ export const mongooseOrderRepo: OrderRepo = {
         if (!cur) throw new Error('order vanished during finalize');
         await Payment.create([paymentRow(order, tranId, 'VALID', { valId: gw.valId, cardType: gw.cardType })], { session });
         if (cur.paymentStatus !== 'unpaid') { out = { result: 'extra_payment' }; return; }
-        const unpaid = { _id: cur._id, paymentStatus: 'unpaid' };
+        const unpaid = { _id: cur._id, paymentStatus: 'unpaid' as const };
         if (cur.status === 'cancelled') {
           await Order.updateOne(unpaid, { $set: { paymentStatus: 'refund_pending', refundReason: 'BATCH_CANCELLED' } }, { session });
           out = { result: 'refund_pending', reason: 'BATCH_CANCELLED' };

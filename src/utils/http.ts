@@ -17,18 +17,18 @@ export const escapeRegex = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/
 /** Query params arrive as string | string[] | object. Every param is validated as a plain string first (blocks ?x[$ne]=1 and ?x=a&x=b). */
 const plainInt = (label: string) =>
   z
-    .string({ invalid_type_error: `${label} must be a single value` })
+    .string({ error: `${label} must be a single value` })
     .regex(/^\d{1,7}$/, `${label} must be a whole number`)
     .transform(Number);
 
 export function paginationSchema(defaultLimit: number, maxLimit: number) {
   return z.object({
-    page: plainInt('page').pipe(z.number().int().min(1, 'page must be at least 1')).default('1'),
+    page: plainInt('page').pipe(z.number().int().min(1, 'page must be at least 1')).default(1),
     // limit above the maximum is clamped (documented), limit < 1 is rejected.
     limit: plainInt('limit')
       .pipe(z.number().int().min(1, 'limit must be at least 1'))
       .transform((n) => Math.min(n, maxLimit))
-      .default(String(defaultLimit)),
+      .default(defaultLimit),
   });
 }
 

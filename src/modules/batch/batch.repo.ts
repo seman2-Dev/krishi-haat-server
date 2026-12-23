@@ -1,5 +1,5 @@
 import mongoose, { Types } from 'mongoose';
-import { Batch } from './batch.model.js';
+import { Batch, type BatchDoc } from './batch.model.js';
 import { Order } from '../order/order.model.js';
 import type { BatchStatus, CropCategory } from '../../config/constants.js';
 import { buildBatchListQuery, type BatchListInput } from './batch.query.js';
@@ -104,7 +104,7 @@ export function buildEditUpdate(id: string, patch: EditPatch) {
 
 export const mongooseBatchRepo: BatchRepo = {
   async create(data) {
-    const d = await Batch.create({ ...data, cropId: oid(data.cropId), availableKg: data.totalKg, status: 'open' });
+    const d = await Batch.create({ ...data, district: data.district as BatchDoc['district'], cropId: oid(data.cropId), availableKg: data.totalKg, status: 'open' } as Parameters<typeof Batch.create>[0]);
     return toBatchRecord(d.toObject() as unknown as Raw);
   },
   async findById(id) {
