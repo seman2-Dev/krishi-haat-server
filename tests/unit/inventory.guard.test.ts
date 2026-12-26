@@ -21,8 +21,8 @@ describe('inventory code-path guard', () => {
       expect(s, f).not.toMatch(/availableKg\s*=\s*[^=]*availableKg\s*-/);
     }
   });
-  it('credentials never appear in log or response code paths (store password only read by the gateway client)', () => {
-    const users = files.filter((f) => /SSLCOMMERZ_STORE_PASSWORD/.test(readFileSync(f, 'utf8')));
-    expect(users.sort()).toEqual([join('src', 'config', 'env.ts'), join('src', 'modules', 'payment', 'sslcommerz.client.ts')].sort());
+  it('Stripe secrets are read only by configuration and the Stripe client', () => {
+    const users = files.filter((f) => /STRIPE_(SECRET_KEY|WEBHOOK_SECRET)/.test(readFileSync(f, 'utf8')));
+    expect(users.sort()).toEqual([join('src', 'config', 'env.ts'), join('src', 'modules', 'payment', 'stripe.client.ts')].sort());
   });
 });

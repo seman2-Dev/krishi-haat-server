@@ -1,6 +1,6 @@
 import cors from 'cors';
 
-/** Exact-match allow-list. No wildcards (credentials are enabled). Requests without an Origin (curl, server-to-server, SSLCommerz) are not CORS requests and pass. */
+/** Exact-match allow-list. No wildcards (credentials are enabled). Requests without an Origin (curl or server-to-server) are not CORS requests and pass. */
 export function createCors(allowedOrigins: string[]) {
   const allowed = new Set(allowedOrigins);
   return cors({

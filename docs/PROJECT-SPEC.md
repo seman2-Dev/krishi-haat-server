@@ -11,7 +11,7 @@ Primary source of truth: `Assignment-10_CAT_0008.docx` (14 pages, read in full; 
 
 ## 1. Product summary
 
-Verified farmer groups (**Operators**) post an upcoming **Harvest Batch** (crop, district, harvest date, kg, price/kg, min order, delivery charge). City **Buyers (Users)** pre-order whole kilograms and pay through **SSLCommerz (sandbox)**. An **Admin** curates the crop master list, verifies operators, and monitors the platform. A **Gemini-powered Harvest Assistant** helps buyers find real open batches.
+Verified farmer groups (**Operators**) post an upcoming **Harvest Batch** (crop, district, harvest date, kg, price/kg, min order, delivery charge). City **Buyers (Users)** pre-order whole kilograms and pay through **Stripe Checkout**. An **Admin** curates the crop master list, verifies operators, and monitors the platform. A **Gemini-powered Harvest Assistant** helps buyers find real open batches.
 
 ### Roles
 
@@ -26,8 +26,8 @@ Verified farmer groups (**Operators**) post an upcoming **Harvest Batch** (crop,
 1. Register as user or operator (operator → `isVerified:false`).
 2. Admin creates crops. Admin verifies operator.
 3. Verified operator creates a batch from an **active** crop → `status:'open'`, `availableKg = totalKg`.
-4. Buyer orders N kg → server validates, computes total, saves order `pending/unpaid` with unique `tranId`, initialises SSLCommerz.
-5. Gateway callback → server **validates with SSLCommerz Validation API** → on VALID: order `confirmed/paid`, VALID payment saved, `availableKg` decremented **atomically and conditionally**. Fail/cancel → order `failed`, FAILED/CANCELLED payment saved.
+4. Buyer orders N kg → server validates, computes total, saves order `pending/unpaid` with unique `tranId`, creates a Stripe Checkout Session.
+5. Stripe-signed webhook → server verifies the signature against the raw body and validates order metadata, currency and amount → on paid: order `confirmed/paid`, VALID payment saved, `availableKg` decremented **atomically and conditionally**. Expired/failed checkout → order `failed`, FAILED payment saved.
 6. Operator: `open → dispatched → delivered`, orders follow. Or `open → cancelled`, confirmed orders → `cancelled` + `refund_pending`.
 7. Dashboards use MongoDB aggregation (`$match`, `$group`, `$sum`).
 
@@ -100,7 +100,7 @@ Verified farmer groups (**Operators**) post an upcoming **Harvest Batch** (crop,
 | Server | Node.js ≥ 22, Express, TypeScript (ESM), Mongoose, Zod, Helmet, express-rate-limit, pino | Feature-based modules. |
 | Auth | BetterAuth + MongoDB adapter, `jwt` + `bearer` plugins, `jose` verification | See ARCHITECTURE §4 and decision D-1. |
 | DB | MongoDB Atlas (replica set → transactions available) | 5 app collections + BetterAuth's own. |
-| Payments | SSLCommerz sandbox | Init + Validation API + (optional) IPN. |
+| Payments | Stripe Checkout | Server-created sessions; signed webhook settlement. |
 | AI | Google Gemini API (server-only) | Model ID via env `GEMINI_MODEL`, confirmed against current docs in Phase 8. |
 | Tests | Vitest, Supertest, mongodb replica-set test DB, MSW/nock for gateway/Gemini, React Testing Library, Playwright | See ARCHITECTURE §9. |
 | Hosting | Client: Vercel (per assignment/Master). Server: **not final** — Vercel is a proof-of-concept candidate only; the recommended safer production candidate is Railway Hobby (see DECISIONS-LOG §3). Atlas (DB). | D-2 open until POC + comparison are approved. |
@@ -134,7 +134,7 @@ Image sourcing is an open item (D-6): this workspace cannot reach image hosts, s
 |---|---|
 | **No repository is connected** to this session; the directory is not a git repo. | Superseded by Workflow v2: I create two local git repos in this workspace and hand you ZIPs; you push manually (GITHUB-SETUP.md). |
 | `gh` token in the environment is invalid; GitHub account is **not linked** to this session. | Not needed: by your decision GitHub stays unlinked (Workflow v2). |
-| Outbound network is restricted to package registries (npm works). **Blocked:** MongoDB Atlas, MongoDB binary downloads, SSLCommerz, Gemini, ImgBB, Unsplash, Vercel, Render. Your plan (Free) allows only package managers to be added. | I cannot reach Atlas, the SSLCommerz sandbox, Gemini or live URLs from here. Real-service tests and live-deployment verification must run on your side or on GitHub Actions. See ARCHITECTURE §9.3. |
+| Outbound network is restricted to package registries (npm works). **Blocked:** MongoDB Atlas, MongoDB binary downloads, Stripe, Gemini, ImgBB, Unsplash, Vercel, Render. Your plan (Free) allows only package managers to be added. | I cannot reach Atlas, Stripe, Gemini or live URLs from here. Real-service tests and live-deployment verification must run on your side or on GitHub Actions. See ARCHITECTURE §9.3. |
 | Free plan: no browser/computer control. | I cannot open or click through your deployed site; I will give you a scripted verification checklist and you report results. I will not claim a deployment works unverified. |
 | Docker binary exists; whether images can be pulled is untested (the audit did not try). | Phase 1 begins with an environment spike (§8). |
 
@@ -151,7 +151,7 @@ Find a **real MongoDB** for tests, because the oversell/concurrency tests are me
 1. **Approve Workflow v2** (GITHUB-SETUP.md): local repos here, ZIP hand-off, you push manually. Choose the commit author.
 2. **Later, create two empty GitHub repos** `krishihaat-server` and `krishihaat-client` with no README (the assignment needs both URLs to be viewable by examiners, so make them public or grant access).
 3. Approve this plan and answer decisions **D-1 … D-8** (ARCHITECTURE §13) — D-7 covers interpretation decisions I-1 … I-19.
-4. Later (by phase): MongoDB Atlas URI, Google OAuth client, SSLCommerz sandbox store id/password, Gemini API key, ImgBB key, hosting accounts. **Put these only in the hosting dashboards / local `.env` files, never in chat or git.** If any secret is ever pasted into chat, rotate it.
+4. Later (by phase): MongoDB Atlas URI, Google OAuth client, Stripe secret and webhook signing keys, Gemini API key, ImgBB key, hosting accounts. **Put these only in the hosting dashboards / local `.env` files, never in chat or git.** If any secret is ever pasted into chat, rotate it.
 
 ---
 

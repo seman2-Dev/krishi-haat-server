@@ -18,7 +18,7 @@ import { DEMO_EMAILS, SEED_BATCHES, SEED_CROPS, SEED_ORDERS, sanityCheckPlan, so
  *   SEED_CONFIRM_DEMO=yes SEED_DEMO_PASSWORD='<choose one>' npm run seed
  * Refuses to run against NODE_ENV=production unless SEED_ALLOW_PRODUCTION=yes (needed to prepare the examiner demo DB).
  * Idempotent: users/crops are upserted; demo batches/orders/payments (tranId prefix "SEED-") are replaced.
- * Payments are inserted DIRECTLY as demo ledger rows; they are NOT real SSLCommerz transactions.
+ * Payments are inserted DIRECTLY as demo ledger rows; they are NOT real Stripe transactions.
  */
 async function main() {
   if (process.env.SEED_CONFIRM_DEMO !== 'yes') throw new Error('Set SEED_CONFIRM_DEMO=yes to confirm this writes demo data');
@@ -111,7 +111,7 @@ async function main() {
     });
     if (paid || o.kind === 'refund-batch-cancelled' || o.kind === 'failed') {
       await Payment.create({
-        orderId: order._id, batchId: bd._id, tranId, valId: paid || o.kind === 'refund-batch-cancelled' ? `SEEDVAL-${n}` : undefined,
+        orderId: order._id, batchId: bd._id, tranId, paymentIntentId: paid || o.kind === 'refund-batch-cancelled' ? `SEED-PI-${n}` : undefined,
         amount: total, currency: 'BDT', status: o.kind === 'failed' ? 'FAILED' : 'VALID',
         cardType: 'DEMO-SEED', buyerEmail: buyer.email, operatorEmail: bd.operatorEmail, cropName: bd.cropName,
       });

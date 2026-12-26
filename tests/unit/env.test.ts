@@ -32,7 +32,7 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ ...base, CORS_ORIGINS: 'app.example.com' })).toThrow(/CORS_ORIGINS/);
   });
 
-  it('refuses localhost / non-https SERVER_PUBLIC_URL in production (SSLCommerz callbacks)', () => {
+  it('refuses localhost / non-https SERVER_PUBLIC_URL in production', () => {
     expect(() => parseEnv({ ...base, NODE_ENV: 'production', SERVER_PUBLIC_URL: 'http://localhost:5000' })).toThrow(/localhost/);
     expect(() => parseEnv({ ...base, NODE_ENV: 'production', SERVER_PUBLIC_URL: 'http://api.example.com' })).toThrow(/https/);
   });
@@ -49,5 +49,28 @@ describe('parseEnv', () => {
   it('requires the Google credential pair together', () => {
     expect(() => parseEnv({ ...base, GOOGLE_CLIENT_ID: 'id' })).toThrow(/GOOGLE_CLIENT/);
     expect(() => parseEnv({ ...base, GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'sec' })).not.toThrow();
+  });
+  it('requires the Stripe server key and webhook signing secret together', () => {
+    expect(() => parseEnv({ ...base, STRIPE_SECRET_KEY: 'sk_test_fake' })).toThrow(/STRIPE_SECRET_KEY/);
+    expect(() => parseEnv({ ...base, STRIPE_SECRET_KEY: 'sk_test_fake', STRIPE_WEBHOOK_SECRET: 'whsec_fake' })).not.toThrow();
+  });
+
+  it('treats blank optional settings as unset', () => {
+    const env = parseEnv({
+      ...base,
+      BETTER_AUTH_URL: '',
+      GOOGLE_CLIENT_ID: '',
+      GOOGLE_CLIENT_SECRET: '',
+      STRIPE_SECRET_KEY: '',
+      STRIPE_WEBHOOK_SECRET: '',
+      GEMINI_API_KEY: '',
+      IMGBB_API_KEY: '',
+      LOG_LEVEL: '',
+    });
+
+    expect(env.BETTER_AUTH_URL).toBeUndefined();
+    expect(env.STRIPE_SECRET_KEY).toBeUndefined();
+    expect(env.STRIPE_WEBHOOK_SECRET).toBeUndefined();
+    expect(env.GEMINI_API_KEY).toBeUndefined();
   });
 });

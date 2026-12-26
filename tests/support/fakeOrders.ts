@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { FinalizeOutcome, NewOrder, OrderRecord, OrderRepo, PaymentRecord } from '../../src/modules/order/order.repo.js';
-import type { GatewayValidation } from '../../src/modules/payment/payment.logic.js';
-import { GatewayError, type GatewayClient, type InitInput } from '../../src/modules/payment/sslcommerz.client.js';
+import { StripeClientError, StripeWebhookSignatureError, type CheckoutInput, type PaymentGateway, type PaymentWebhookEvent } from '../../src/modules/payment/stripe.client.js';
 import { ApiError } from '../../src/utils/ApiError.js';
 import type { FakeStore } from './fakeRepos.js';
 
@@ -66,7 +65,7 @@ export function createFakeOrderRepo(store: FakeStore): OrderRepo {
       if (store.payments.some((p) => p.tranId === tranId && p.status === 'VALID')) return { result: 'duplicate' };
       const o = rows().find((x) => x.id === order.id);
       if (!o) throw new Error('order vanished during finalize');
-      addPayment(order, tranId, 'VALID', { valId: gw.valId, cardType: gw.cardType ?? null });
+      addPayment(order, tranId, 'VALID', { checkoutSessionId: gw.checkoutSessionId, paymentIntentId: gw.paymentIntentId, cardType: null });
       if (o.paymentStatus !== 'unpaid') return { result: 'extra_payment' };
       if (o.status === 'cancelled') { o.paymentStatus = 'refund_pending'; o.refundReason = 'BATCH_CANCELLED'; return { result: 'refund_pending', reason: 'BATCH_CANCELLED' }; }
       const b = store.batches.find((x) => x._id === o.batchId);
@@ -77,38 +76,32 @@ export function createFakeOrderRepo(store: FakeStore): OrderRepo {
   };
 }
 
-/** Mock of the SSLCommerz HTTP API (no network). Records calls so tests can assert what would have been sent. */
-export interface MockGateway extends GatewayClient {
+/** Mock Stripe client (no network). */
+export interface MockGateway extends PaymentGateway {
   configured: boolean;
-  initCalls: InitInput[];
-  validateCalls: string[];
-  initFails: 'no' | 'refused' | 'unreachable';
-  validationFails: boolean;
-  /** val_id -> what the Validation API would answer */
-  validations: Map<string, GatewayValidation>;
-  /** Register a "genuine" validated payment for (tranId, amount). Returns the val_id. */
-  addValid(tranId: string, amount: string, over?: Partial<GatewayValidation>): string;
+  checkoutCalls: CheckoutInput[];
+  checkoutFails: boolean;
+  signatureInvalid: boolean;
 }
 export function createMockGateway(): MockGateway {
-  let n = 0;
   const g: MockGateway = {
-    configured: true, initCalls: [], validateCalls: [], initFails: 'no', validationFails: false, validations: new Map(),
+    configured: true, checkoutCalls: [], checkoutFails: false, signatureInvalid: false,
     isConfigured() { return g.configured; },
-    async init(i) {
-      g.initCalls.push(i);
-      if (g.initFails === 'refused') throw new GatewayError('refused', 'INIT_FAILED');
-      if (g.initFails === 'unreachable') throw new GatewayError('down', 'UNAVAILABLE');
-      return { gatewayUrl: `https://sandbox.sslcommerz.com/EasyCheckOut/${i.tranId}` };
+    async createCheckout(i) {
+      g.checkoutCalls.push(i);
+      if (g.checkoutFails) throw new StripeClientError('failed', 'UNAVAILABLE');
+      return { gatewayUrl: `https://checkout.stripe.com/c/pay/${i.tranId}` };
     },
-    async validate(valId) {
-      g.validateCalls.push(valId);
-      if (g.validationFails) throw new GatewayError('down', 'UNAVAILABLE');
-      return g.validations.get(valId) ?? { status: 'INVALID_TRANSACTION', tranId: '', valId, amount: '', currencyType: '' };
-    },
-    addValid(tranId, amount, over = {}) {
-      const valId = `VAL${++n}`;
-      g.validations.set(valId, { status: 'VALID', tranId, valId, amount, currencyType: 'BDT', currencyAmount: amount, cardType: 'VISA-Dutch Bangla', ...over });
-      return valId;
+    verifyWebhook(payload, signature) {
+      if (g.signatureInvalid || signature !== 'test-signature') throw new StripeWebhookSignatureError();
+      let event: PaymentWebhookEvent;
+      try {
+        event = JSON.parse(payload.toString()) as PaymentWebhookEvent;
+      } catch {
+        throw new StripeWebhookSignatureError();
+      }
+      if (!event || !['paid', 'failed', 'ignored'].includes(event.kind)) throw new StripeWebhookSignatureError();
+      return event;
     },
   };
   return g;

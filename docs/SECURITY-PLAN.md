@@ -10,11 +10,11 @@ Scope: both repos. Each control names the **phase** that builds it and the **tes
 |---|---|
 | Accounts / roles | Privilege escalation, takeover, brute force |
 | Money & inventory | Forged payment success, amount tampering, replay, double-spend, overselling |
-| Secrets (Mongo URI, BetterAuth secret, Google, SSLCommerz, Gemini, ImgBB) | Leak via git, logs, client bundle, chat |
+| Secrets (Mongo URI, BetterAuth secret, Google, Stripe, Gemini, ImgBB) | Leak via git, logs, client bundle, chat |
 | Buyer PII (phone, address) | IDOR, over-exposure to other roles |
 | Availability | Abuse of AI/auth/upload endpoints, cold-start CORS failures |
 
-Boundaries: Browser ⟷ Client (Vercel) ⟷ Server ⟷ {MongoDB Atlas, SSLCommerz, Gemini, ImgBB, Google}. The **browser and the SSLCommerz callback body are untrusted**; the SSLCommerz Validation API response (server-to-server) is the only payment authority.
+Boundaries: Browser ⟷ Client (Vercel) ⟷ Server ⟷ {MongoDB Atlas, Stripe, Gemini, ImgBB, Google}. Browser return parameters are untrusted; only a Stripe webhook with a valid signature can settle a payment.
 
 ---
 
@@ -54,19 +54,19 @@ Boundaries: Browser ⟷ Client (Vercel) ⟷ Server ⟷ {MongoDB Atlas, SSLCommer
 | S-V5 | Body size limit 100 kb JSON; upload ≤ 2 MB with magic-byte type check; image URLs must be `https:` | 1/3 | tests |
 | S-V6 | Output encoding: React escapes by default; **no `dangerouslySetInnerHTML`**; AI text rendered as plain text; ESLint rule enforced | 4–8 | lint + test |
 
-## 5. Payment security (SSLCommerz)
+## 5. Payment security (Stripe)
 
 | ID | Control | Phase | Proof |
 |---|---|---|---|
 | S-P1 | Server computes `totalAmount`; client value ignored/rejected | 3/7 | test: tampered `totalAmount` → 400 |
-| S-P2 | Success is only accepted after **server-side Validation API** call; require status `VALID/VALIDATED`, `tran_id` == order's, currency BDT, **amount == order.totalAmount** (integer paisa), store id match | 7 | tests: wrong amount, wrong tran_id, status FAILED, validator unreachable (→ order stays `pending`, 5xx-safe, retried by IPN) |
-| S-P3 | Callback body fields (`status`, `amount`) never trusted; only `tran_id` and `val_id` are used as lookup keys | 7 | test: forged `status=VALID` without a valid `val_id` → rejected |
-| S-P4 | Idempotency: unique `{tranId,status}` + transaction; duplicate callbacks → one payment, one decrement | 7/9 | replay test ×N |
-| S-P5 | Conditional state changes: fail/cancel can't downgrade a paid order; success can't resurrect a cancelled/refunded order | 7 | ordering tests (success→fail, fail→success) |
+| S-P2 | Only Stripe-signed webhooks can settle; require matching order/session metadata, paid status, BDT currency and exact `amount_total` in integer paisa | 7 | tests: invalid signature, wrong amount, wrong order/attempt, mismatched currency |
+| S-P3 | Raw webhook body and `Stripe-Signature` are verified with server-only `STRIPE_WEBHOOK_SECRET`; browser success/cancel URLs cannot settle | 7 | test: invalid signature/body rejected; browser return has no settlement route |
+| S-P4 | Idempotency: unique `{tranId,status}` + transaction; duplicate webhook deliveries → one payment, one decrement | 7/9 | replay test ×N |
+| S-P5 | Conditional state changes: failed/expired events can't downgrade a paid order; success can't resurrect a cancelled/refunded order | 7 | ordering tests (success→failure, failure→success) |
 | S-P6 | **No overselling**: single atomic conditional `$inc`; no read-modify-save anywhere; valid payment with no stock → payment kept, order `cancelled/refund_pending` | 7/9 | concurrency test + static assertion |
-| S-P7 | `availableKg` never changes before validation (creating an order, hitting the init API, or a fail callback leaves it untouched) | 7 | test |
-| S-P8 | Credentials only in server env; callback URLs built from `SERVER_PUBLIC_URL`; env validation refuses `localhost` in production | 1/7 | env unit test |
-| S-P9 | Callback endpoints: no auth (gateway cannot send our JWT) but strictly rate-limited, body-size-limited, validated, leak-free redirects | 7 | test |
+| S-P7 | `availableKg` never changes before webhook settlement (creating an order or expired event leaves it untouched) | 7 | test |
+| S-P8 | Stripe keys only in server env; webhook signing key is never logged or returned | 1/7 | env and static tests |
+| S-P9 | Webhook endpoint: no auth (Stripe cannot send our JWT), raw-body size-limited, signature-verified, processing errors retried | 7 | test |
 | S-P10 | Duplicate paid attempt on an already-paid order stored as VALID payment, order unchanged, logged for refund review (I-5) | 7 | test |
 
 ## 6. AI security
@@ -97,7 +97,7 @@ Boundaries: Browser ⟷ Client (Vercel) ⟷ Server ⟷ {MongoDB Atlas, SSLCommer
 | S-X2 | Secrets live only in hosting dashboards/local env. **Never paste secrets into chat.** If a secret ever appears in chat, git history or logs → rotate immediately | all |
 | S-X3 | `NEXT_PUBLIC_*` limited to the API URL and app URL (no secrets, no store passwords) | 4 |
 | S-X4 | Lockfiles committed; `npm audit --omit=dev` in CI (fail on high/critical); minimal dependencies; versions pinned after checking current stable | all |
-| S-X5 | Logging via pino with redaction (`authorization`, `cookie`, `password`, `store_passwd`, `val_id`); no card data ever handled (SSLCommerz hosts the payment page) | 1 |
+| S-X5 | Logging via pino with redaction (`authorization`, `cookie`, `password`, `stripe-signature`); no card data ever handled (Stripe hosts the payment page) | 1 |
 | S-X6 | Atlas: dedicated least-privilege DB user, strong password, network allow-list as tight as the host allows; backups on | 11 |
 | S-X7 | Demo credentials are single-purpose, documented in README as the assignment requires, and rotated after evaluation | 12 |
 
@@ -108,7 +108,7 @@ Boundaries: Browser ⟷ Client (Vercel) ⟷ Server ⟷ {MongoDB Atlas, SSLCommer
 
 ## 10. Abuse & availability
 
-Global/auth/AI/upload rate limits; pagination caps (max 50); request timeouts on outbound calls (SSLCommerz 10 s, Gemini 15 s, ImgBB 10 s) with friendly failures; health endpoint; no unbounded `find()` anywhere (lint-able via review checklist).
+Global/auth/AI/upload rate limits; pagination caps (max 50); request timeouts on outbound calls (Stripe SDK 10 s, Gemini 15 s, ImgBB 10 s) with friendly failures; health endpoint; no unbounded `find()` anywhere (lint-able via review checklist).
 
 ## 11. Security test gate (must pass before Phase 11 deploy)
 
@@ -165,11 +165,11 @@ Results are reported with the evidence source (CI log / your live run), never su
 |---|---|---|
 | Buyers only create orders; IDOR -> 404 on others' orders/payments | `verifyUser` strict; ownership by email from the token | LOCAL (orders.api.test.ts) |
 | Server-side pricing, integer paisa; no client price/total/status/tranId (strict body) | `order.service.ts`, `utils/pricing.ts` | LOCAL |
-| Callback forgery: body fields ignored, settlement only from the Validation API (tran_id, val_id, currency, amount) | `payment.service.ts`, `payment.logic.ts` | LOCAL with MOCKED gateway; real sandbox PENDING |
+| Webhook forgery: body is signature-verified; signed order metadata, currency and amount must match | `payment.service.ts`, `stripe.client.ts` | LOCAL with MOCKED Stripe client; real test mode PENDING |
 | Replay/duplicates | unique `{tranId,status}`, in-transaction duplicate check, `hasValidPayment` short-circuit | LOCAL (fake); real parallel run WRITTEN, UNVERIFIED |
 | Atomic inventory: conditional `findOneAndUpdate({_id,status:'open',availableKg:{$gte:q}},{$inc})` inside a transaction; never read-subtract-save | `order.repo.ts finalizeValid` | static guard LOCAL; execution WRITTEN, UNVERIFIED |
 | Validated payment but no stock -> refund_pending, payment kept, never negative stock | same | LOCAL (fake); real WRITTEN, UNVERIFIED |
-| Gateway secrets server-only, never logged or returned; errors carry fixed messages; gateway URL must be https `*.sslcommerz.com` | `sslcommerz.client.ts`, `env.ts` | LOCAL (mocked) incl. a test that only two files reference the store password |
-| Gateway outage handling | init failure -> order `failed` + 502; validation outage -> no change | LOCAL (mocked) |
-| Public callback endpoints | no cookies/auth, strict id format (`[A-Za-z0-9_.-]{1,64}`), global rate limiter | LOCAL |
-| Known limitation | `/payment/*` callbacks cannot be signature-checked (gateway design); tranId secrecy + Validation API are the defence. Rate limiters are per instance. | documented |
+| Stripe credentials are server-only, never logged or returned; errors carry fixed messages; Checkout URL must be `https://checkout.stripe.com` | `stripe.client.ts`, `env.ts` | LOCAL (mocked); static guard checks only two source paths read the keys |
+| Provider outage handling | Checkout creation failure -> order `failed` + 502 | LOCAL (mocked) |
+| Public webhook endpoint | no cookies/auth; raw JSON body size-limited; invalid signatures receive 400; processing failures are retryable | LOCAL |
+| Operational note | Stripe must be configured with the deployed webhook URL; rate limits are per instance. | documented |

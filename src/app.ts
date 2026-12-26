@@ -5,7 +5,7 @@ import type { AiClient } from './modules/ai/ai.client.js';
 import { createStatsRouter } from './modules/stats/stats.routes.js';
 import type { StatsRepo } from './modules/stats/stats.repo.js';
 import express, { type Express } from 'express';
-import helmet from 'helmet';
+import * as helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import type { Env } from './config/env.js';
 import { dbState } from './config/db.js';
@@ -25,7 +25,7 @@ import { createOrderRouter } from './modules/order/order.routes.js';
 import type { OrderRepo } from './modules/order/order.repo.js';
 import { createPaymentService } from './modules/payment/payment.service.js';
 import { createPaymentRouter } from './modules/payment/payment.routes.js';
-import type { GatewayClient } from './modules/payment/sslcommerz.client.js';
+import type { PaymentGateway } from './modules/payment/stripe.client.js';
 import { createAdminUserRouter } from './modules/user/admin.routes.js';
 import type { UserRepo } from './modules/user/user.repo.js';
 import { createUserRouter } from './modules/user/user.routes.js';
@@ -40,7 +40,7 @@ export interface AppDeps {
   auth: Auth;
   users: UserRepo;
   orders: OrderRepo;
-  gateway: GatewayClient;
+  gateway: PaymentGateway;
   crops: CropRepo;
   batches: BatchRepo;
   stats: StatsRepo;
@@ -60,7 +60,7 @@ export function createApp(env: Env, deps: AppDeps): Express {
   app.disable('x-powered-by');
   app.set('trust proxy', 1); // hosts terminate TLS in front of us (needed for correct client IPs / rate limits)
 
-  app.use(helmet());
+  app.use(helmet.default());
   app.use(createCors(env.CORS_ORIGINS));
   app.use(pinoHttp({ logger, autoLogging: env.NODE_ENV !== 'test' }));
 
@@ -69,8 +69,11 @@ export function createApp(env: Env, deps: AppDeps): Express {
   // BetterAuth is mounted BEFORE express.json(): it reads the raw request body itself.
   app.all(`${AUTH_BASE_PATH}/{*splat}`, authLimiter(deps.limits?.auth), toNodeHandler(deps.auth));
 
+  const paymentSvc = createPaymentService({ orders: deps.orders, gateway: deps.gateway, logger });
+  app.use('/api/payment', createPaymentRouter({ svc: paymentSvc }));
+
   app.use(express.json({ limit: '100kb' }));
-  app.use(express.urlencoded({ extended: false, limit: '100kb' })); // SSLCommerz callbacks are form-encoded (Phase 7)
+  app.use(express.urlencoded({ extended: false, limit: '100kb' }));
 
   const verifier = createTokenVerifier({
     getJwks: async () => (await deps.auth.api.getJwks()) as never,
@@ -98,9 +101,6 @@ export function createApp(env: Env, deps: AppDeps): Express {
   app.use('/api/ai', createAiRouter({ mw, svc: aiSvc, limits: deps.limits?.ai }));
   app.use('/api/uploads', createUploadRouter({ mw, host: deps.imageHost }));
   app.use('/api', createStatsRouter({ mw, stats: deps.stats }));
-  const paymentSvc = createPaymentService({ orders: deps.orders, gateway: deps.gateway, logger });
-  app.use('/api/payment', createPaymentRouter({ svc: paymentSvc, clientUrl: env.CLIENT_URL, logger }));
-
   app.use(notFound);
   app.use(createErrorHandler(logger, env.NODE_ENV === 'production'));
   return app;

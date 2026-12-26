@@ -5,7 +5,7 @@ export function createLogger(level: string, stream?: NodeJS.WritableStream) {
     level,
     // Never log credentials or tokens.
     redact: {
-      paths: ['req.headers.authorization', 'req.headers.cookie', 'res.headers["set-cookie"]'],
+      paths: ['req.headers.authorization', 'req.headers.cookie', 'req.headers["stripe-signature"]', 'res.headers["set-cookie"]'],
       censor: '[redacted]',
     },
   }, stream);

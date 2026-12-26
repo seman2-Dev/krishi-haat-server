@@ -38,7 +38,7 @@ describe.skipIf(!hasMongo)('orders, payments and inventory (real MongoDB replica
       quantityKg, pricePerKg: 120, deliveryCharge: 60, totalAmount: quantityKg * 120 + 60, tranId,
     });
   const avail = async (id: string) => (await Batch.findById(id))!.availableKg;
-  const gw = (n = 1) => ({ valId: `VAL${n}`, cardType: 'VISA' });
+  const gw = (n = 1) => ({ checkoutSessionId: `cs_test_${n}`, paymentIntentId: `pi_test_${n}` });
 
   describe('indexes and uniqueness', () => {
     it('tranId is unique across orders; {tranId,status} unique across payments', async () => {

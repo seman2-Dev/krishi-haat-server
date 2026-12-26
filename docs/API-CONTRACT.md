@@ -11,7 +11,7 @@ Endpoints marked **➕** are not in the assignment's API tables but are required
 | Item | Rule |
 |---|---|
 | Base URL | `${NEXT_PUBLIC_API_URL}` e.g. `https://<server>/api`. Auth endpoints are also reachable same-origin through the client rewrite (`/api/auth/*`). |
-| Format | JSON (`Content-Type: application/json`). Payment callbacks are `application/x-www-form-urlencoded` (SSLCommerz → server only). Upload is `multipart/form-data`. |
+| Format | JSON (`Content-Type: application/json`). Stripe webhooks are signed `application/json` requests (server only). Upload is `multipart/form-data`. |
 | Auth | `Authorization: Bearer <JWT>` (JWT from BetterAuth `jwt` plugin). Identity (`email`, `id`) is taken **only** from the verified token. Request bodies containing `email`, `buyerEmail`, `operatorEmail`, `role`, `isVerified`, `totalAmount`, `availableKg` (where not allowed) are **rejected 400** (strict schemas). |
 | Success | `200/201` → `{ "success": true, ...resource keys }`. |
 | Lists | `{ success, <plural>: [...], total, page, limit, totalPages }` (mirrors the assignment's Challenge 3 snippet). |
@@ -40,7 +40,7 @@ Endpoints marked **➕** are not in the assignment's API tables but are required
 | `GET /api/batches/:id/orders`, `GET /api/operator/stats`, `GET /api/operator/batches` ➕ | `verifyToken, verifyOperator` | operator (verified or not) |
 | `POST /api/ai/public-chat` ➕ | rate-limit only (per IP) | Public — general marketplace questions only (I-8) |
 | `POST /api/crops`, `PATCH /api/crops/:id`, `DELETE /api/crops/:id`, `GET /api/admin/crops` ➕, `GET /api/admin/users`, `PATCH /api/admin/users/:id/verify`, `GET /api/admin/batches`, `GET /api/admin/payments`, `GET /api/admin/stats` | `verifyToken, verifyAdmin` | admin |
-| `POST /api/payment/success\|fail\|cancel\|ipn` | none (gateway callback; validated server-to-server) | SSLCommerz |
+| `POST /api/payment/webhook` | none (raw Stripe signature verified server-side) | Stripe |
 
 `verifyToken` → 401. `verifyUser/Operator/Admin` load the user by `req.user.email` from MongoDB → 403 if role mismatch; `OPERATOR_NOT_VERIFIED` (403) only on **create and update** of a batch. A user whose record no longer exists → 401.
 
@@ -125,12 +125,12 @@ Query `status`, `page`, `limit` → `{ batches:[…incl. soldKg, operatorEmail],
 ## 7. Orders & payments
 
 ### `POST /api/orders` (user)
-Body (strict): `{ batchId, quantityKg, buyerPhone, deliveryAddress, deliveryDistrict }`. Server checks: batch exists & `open`, harvest date **not passed in Asia/Dhaka** (ordering open through the whole harvest date; error `HARVEST_DATE_PASSED`), `availableKg>0`, `quantityKg` integer `≥ minOrderKg` and `≤ availableKg`; computes `totalAmount`; creates order (`pending/unpaid`, unique `tranId`); calls SSLCommerz init.
-→ `201 { success, order:{ id, tranId, totalAmount, … }, gatewayUrl }`.
+Body (strict): `{ batchId, quantityKg, buyerPhone, deliveryAddress, deliveryDistrict }`. Server checks: batch exists & `open`, harvest date **not passed in Asia/Dhaka** (ordering open through the whole harvest date; error `HARVEST_DATE_PASSED`), `availableKg>0`, `quantityKg` integer `≥ minOrderKg` and `≤ availableKg`; computes `totalAmount`; creates order (`pending/unpaid`, unique `tranId`); creates a Stripe Checkout Session.
+→ `201 { success, order:{ id, tranId, totalAmount, … }, gatewayUrl }` (`gatewayUrl` is the HTTPS Stripe Checkout URL).
 Errors: `409 SOLD_OUT`, `400 VALIDATION_ERROR` (details carry `minOrderKg`, `availableKg`), `502 PAYMENT_GATEWAY_ERROR` (order is marked `failed`, not left pending).
 
 ### ➕ `POST /api/orders/:id/retry-payment` (user, owner)
-Allowed for `pending|failed` + `unpaid`, batch still orderable; re-validates quantity; rotates `tranId`, resets status `pending`, re-inits. → `{ order, gatewayUrl }`; else `409 ORDER_NOT_RETRYABLE`.
+Allowed for `pending|failed` + `unpaid`, batch still orderable; re-validates quantity; rotates `tranId`, resets status `pending`, creates a new Stripe Checkout Session. → `{ order, gatewayUrl }`; else `409 ORDER_NOT_RETRYABLE`.
 
 ### `GET /api/orders/my` (user)
 Query `status` ∈ `confirmed|dispatched|delivered|cancelled|failed|pending`, `page`, `limit`. → `{ orders:[Order], total, … }`. Only the caller's orders.
@@ -144,12 +144,9 @@ Query `status` ∈ `confirmed|dispatched|delivered|cancelled|failed|pending`, `p
 ### `GET /api/payments/my` (user)
 Query `status`, `page`, `limit` → `{ payments:[{ id, orderId, batchId, cropName, batchTitle?, tranId, amount, currency, cardType, status, createdAt }], total, … }`.
 
-### Gateway callbacks (server ← SSLCommerz)
-`POST /api/payment/success` (form: `tran_id`, `val_id`, `amount`, `card_type`, …) → validate via Validation API; finalize per ARCHITECTURE §6.2 → **`303 ${CLIENT_URL}/payment/success?tranId=…`**.
-`POST /api/payment/fail` → conditional order `failed` + FAILED payment → `303 …/payment/fail?tranId=…`.
-`POST /api/payment/cancel` → conditional order `failed` + CANCELLED payment → `303 …/payment/cancel?tranId=…`.
-`POST /api/payment/ipn` → same finalize path; always `200`.
-All idempotent; unknown `tran_id` → redirect to `/payment/fail` without leaking details.
+### Stripe webhook (server ← Stripe)
+`POST /api/payment/webhook` accepts only a Stripe-signed raw JSON body with a valid `Stripe-Signature` header. The server verifies the signature using `STRIPE_WEBHOOK_SECRET` before reading the event. `checkout.session.completed` and `checkout.session.async_payment_succeeded` settle only sessions marked paid whose order id, attempt id, BDT currency, and amount match server-side records. `checkout.session.expired` and `checkout.session.async_payment_failed` mark an unpaid attempt failed. Unknown event types are acknowledged and ignored; invalid signatures receive `400`; processing errors receive a non-2xx response so Stripe retries.
+Stripe Checkout redirects the buyer to the client success/cancel URLs. Those browser redirects never settle payment; clients must render the authenticated order status from `GET /api/orders/by-tran/:tranId`.
 
 **Order outcome the client must render** (from `GET /api/orders/by-tran/:tranId`):
 | order.status / paymentStatus | Message |
@@ -256,7 +253,7 @@ Phase 4 reuses the Phase 2 authentication (BetterAuth + JWT, `/api/auth/*`, `/ap
 Contract status stays **`draft`**: `GET /api/user/stats`, operator/admin stats, `GET /api/admin/payments`, image upload and AI endpoints are not built yet. No endpoint outside the approved contract was added. Per-order dispatch/deliver endpoints do **not** exist by design: the contract moves orders through **`PATCH /api/batches/:id/status`** (Phase 3), which synchronises every order of the batch.
 
 **Buyer (`verifyToken` + strict `verifyUser`: operators and admins get 403, anonymous 401)**
-- `POST /api/orders` body strict `{ batchId, quantityKg, buyerPhone, deliveryAddress, deliveryDistrict }`. `quantityKg` must be a JSON number, whole, > 0. Price, delivery charge, total, status, tranId and buyer identity are server-side only; any extra key -> 400. Errors in check order: `503 PAYMENT_NOT_CONFIGURED` (no order created), `404 NOT_FOUND` (batch), `409 BATCH_NOT_OPEN`, `409 HARVEST_DATE_PASSED` (ordering is open until 23:59:59 on the harvest day, Asia/Dhaka), `409 SOLD_OUT`, `400 VALIDATION_ERROR` (quantity outside `minOrderKg..availableKg`, `details[0]` carries both; or total outside the gateway range 10.00-500000.00 BDT), `502 PAYMENT_GATEWAY_ERROR` (order marked `failed`). `201 { order, gatewayUrl }` where `gatewayUrl` is SSLCommerz's own `GatewayPageURL` (https `*.sslcommerz.com` only). Stock is **not** deducted.
+- `POST /api/orders` body strict `{ batchId, quantityKg, buyerPhone, deliveryAddress, deliveryDistrict }`. `quantityKg` must be a JSON number, whole, > 0. Price, delivery charge, total, status, tranId and buyer identity are server-side only; any extra key -> 400. Errors in check order: `503 PAYMENT_NOT_CONFIGURED` (no order created), `404 NOT_FOUND` (batch), `409 BATCH_NOT_OPEN`, `409 HARVEST_DATE_PASSED` (ordering is open until 23:59:59 on the harvest day, Asia/Dhaka), `409 SOLD_OUT`, `400 VALIDATION_ERROR` (quantity outside `minOrderKg..availableKg`, `details[0]` carries both; or total outside the payment range 10.00-500000.00 BDT), `502 PAYMENT_GATEWAY_ERROR` (order marked `failed`). `201 { order, gatewayUrl }` where `gatewayUrl` is a validated HTTPS Stripe Checkout URL. Stock is **not** deducted.
 - `POST /api/orders/:id/retry-payment` owner only (others/unknown/malformed id -> 404). Allowed for `pending|failed` + `unpaid` while the batch is still orderable for the same quantity; else `409 ORDER_NOT_RETRYABLE` with `details.reason`. Rotates `tranId` (old id kept in `previousTranIds`), status `pending`, re-initialises. Two simultaneous retries: exactly one wins.
 - `GET /api/orders/my` (`status`, `page`, `limit` default 10 max 50 clamped) -> `{ orders, total, page, limit, totalPages }`; `GET /api/orders/:id`; `GET /api/orders/by-tran/:tranId` (current **or earlier** attempt id). Another buyer's order, unknown or malformed ids -> **404**.
 - `GET /api/payments/my` (`status` VALID|FAILED|CANCELLED, `page`, `limit`) -> `{ payments:[{ id, orderId, batchId, cropName, tranId, amount, currency, cardType, status, createdAt }], … }` (no valId, no emails).
@@ -264,12 +261,10 @@ Contract status stays **`draft`**: `GET /api/user/stats`, operator/admin stats, 
 
 **Operator** `GET /api/batches/:id/orders` (`verifyOperator`, verification not required; non-owner 403, unknown 404, malformed 400): `{ batch, summary:{ totalOrders, kgSold, kgLeft, revenue }, orders:[…no buyer email…], total, page, limit, totalPages }`; `kgSold`/`revenue` count **paid** orders only.
 
-**Gateway callbacks (public, form-encoded, no cookies)** `POST /api/payment/success|fail|cancel|ipn`
-- Only `tran_id` (and `val_id` for success) are read; every other body field (status, amount, currency…) is ignored. Success is accepted **only** if the server-side Validation API returns: status `VALID|VALIDATED`, the same `tran_id` as the callback, the same `val_id`, `currency_type` `BDT`, and `amount` (and `currency_amount` when present) equal to the order total **in integer paisa**.
-- Outcomes -> always **`303 ${CLIENT_URL}/payment/{success|fail|cancel}?tranId=…`** (`/payment/fail` without a query for unknown/garbage input). `ipn` always `200`.
-- Validation mismatch/negative: FAILED ledger row + order `failed` (still retryable); stock untouched. Validation API **unreachable**: no state change at all (order stays `pending`; IPN or a repeated callback can still settle it).
-- Validated: one transaction inserts the VALID payment and runs the conditional stock update; `confirmed/paid`, or - if the kg cannot be reserved (sold out, batch no longer open) - `cancelled/refund_pending`, `refundReason=INVENTORY_UNAVAILABLE`, VALID payment kept. A validated payment on an order already cancelled by the operator -> `refund_pending`, `BATCH_CANCELLED`. No refund is executed by this app; `refund_pending` only means "owed".
-- Duplicates are idempotent (second VALID for a tranId changes nothing). A second validated payment for an already-paid order is stored but never decrements stock again.
+**Stripe webhook (public, signed raw JSON, no cookies)** `POST /api/payment/webhook`
+- Stripe's signature is verified against the raw payload; callback or browser query data is never a payment authority. The server checks signed event metadata against the order and attempt, plus exact BDT amount in integer paisa.
+- A paid Checkout Session triggers one transaction that inserts the normalized VALID ledger row and runs the conditional stock update; result is `confirmed/paid`, or `cancelled/refund_pending` if inventory is no longer available. A late successful payment for an operator-cancelled order is kept and marked `refund_pending/BATCH_CANCELLED`. This app does not execute refunds.
+- Duplicate webhook delivery is idempotent (one VALID ledger row, one stock decrement). A second paid attempt for an already-paid order is recorded but never decrements stock again.
 
 ## Addendum (Final completion: stats, uploads, AI, profile completion, date clarification)
 

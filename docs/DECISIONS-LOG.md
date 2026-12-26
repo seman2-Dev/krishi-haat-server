@@ -94,7 +94,7 @@ Same suite on **Vercel and Railway**. I write the code on a throw-away `poc/host
 | P6 | Cold starts & limits | ≥ 5 first-request-after-30-min-idle samples: typical ≤ 5 s, none > 10 s *(proposed)*; form-encoded POST answered with `303`; usage meter/quota checked; Hobby/Railway always-on behaviour recorded | Cold start > 10 s = critical |
 | P7 | Terms | Outcome of §3.1 recorded (Vercel support answer if you ask) | Gate |
 
-Not in the POC: Google OAuth, SSLCommerz, Gemini, ImgBB (tested in their own phases).
+Not in the POC: Google OAuth, Stripe, Gemini, ImgBB (tested in their own phases).
 
 **Stop rule:** if any critical test fails, I stop and present alternatives with evidence before changing the hosting architecture.
 **Decision rule for the final server host:** (1) terms clear for academic use, (2) no critical POC failure, (3) cold starts acceptable, (4) payment feasible for you. If Vercel's terms stay unclear, the default is Railway Hobby.
@@ -142,7 +142,7 @@ The assignment and Master Instructions put the **frontend on Vercel**, so the sa
 3. **Q9 (updated):** Client stays on Vercel. Please consider asking Vercel support for written confirmation of Hobby use for coursework.
 4. Create an Atlas cluster and the POC host accounts when I send click-by-click steps. **No secrets in chat.**
 
-**Later:** Google OAuth client, SSLCommerz sandbox credentials, Gemini key, ImgBB key (Phases 7–11); demo credentials (Phase 10); your sandbox-payment and live-site test runs (Phase 11).
+**Later:** Google OAuth client, Stripe test keys and webhook signing secret, Gemini key, ImgBB key (Phases 7–11); demo credentials (Phase 10); your test-payment and live-site runs (Phase 11).
 
 ## 6. Questions resolved this round
 Q1–Q7 are closed (§1). New: Q8 (Railway payment), Q9 (client on Vercel Hobby).
@@ -190,11 +190,11 @@ At Phase 4: find candidates, read each Unsplash photo page to confirm it exists,
 - **D-24 `orders.refundReason`** (optional enum, schema addition): the brief requires "a clear reason for the refund" and the schema had no place for it. Alternatives (a 6th collection, free text) were rejected.
 - **D-25 No per-order dispatch/deliver endpoints:** the brief mentions operators dispatching/delivering orders; the approved contract does it through the batch status route. I kept the contract (no unapproved endpoints). If per-order fulfilment is wanted it needs an explicit contract change.
 - **D-26 Create + init in one call** (`POST /api/orders`), retry = "initialise payment for an eligible order" (`retry-payment`), exactly as contract section 7.
-- **D-27 Settlement rules:** success requires Validation API `VALID|VALIDATED` + same `tran_id` + same `val_id` + `currency_type=BDT` + amount (and `currency_amount`) equal in paisa. Source: SSLCommerz Order Validation API documentation (endpoint `…/validator/api/validationserverAPI.php`, params `val_id, store_id, store_passwd, format`; fields `status, tran_id, val_id, amount, currency_type, currency_amount`; guidance: check tran_id, amount and currency against your own records). Session init per the v4 session API (`…/gwprocess/v4/api.php`, `total_amount` 10.00-500000.00, tran_id max 30 chars). Both read from SSLCommerz docs on 2026-12-20; nothing was run against the real service.
-- **D-28 Gateway outage during validation changes nothing** (never fail an order we cannot judge); validation *rejection* marks the attempt FAILED (retryable). A forged fail/cancel callback can only fail a `pending` order of an attempt whose random tranId the forger must know, and a later genuinely validated payment still settles a `failed` order.
-- **D-29 Late payments are never dropped:** payments for a rotated-out tranId are honoured; a second VALID payment for an already-paid order is stored (for admin/refund reconciliation) without touching stock; a validated payment after the operator cancelled the batch -> `refund_pending(BATCH_CANCELLED)`.
+- **D-27 Stripe settlement rules:** only a Stripe-signed webhook with matching order/session metadata, paid status, BDT currency and exact `amount_total` in paisa can settle; unsigned browser returns never settle.
+- **D-28 Provider outage handling:** Stripe Checkout creation failure marks the attempt failed and returns 502. A webhook processing/storage error is returned as non-2xx so Stripe retries; an invalid signature is rejected with 400.
+- **D-29 Late payments are never dropped:** payments for a rotated-out tranId are honoured; a second paid attempt for an already-paid order is stored for reconciliation without touching stock; a valid late payment after the operator cancelled the batch -> `refund_pending(BATCH_CANCELLED)`.
 - **D-30 Harvest date is checked at order creation/retry only**, not at settlement: a buyer who legitimately started paying before the day ended is not punished by gateway latency.
-- **D-31 Total range guard:** totals outside 10.00-500000.00 BDT return a clear 400 instead of a gateway failure (gateway limit).
+- **D-31 Total range guard:** totals outside 10.00-500000.00 BDT return a clear 400 instead of a provider failure.
 - **D-32 Operator order list shows all statuses** (pending/failed included, status visible); summary counts paid orders only (I-11 family). Buyer email is withheld.
 - **D-33 Single decrement path** enforced by a static test (`tests/unit/inventory.guard.test.ts`).
 

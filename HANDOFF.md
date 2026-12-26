@@ -3,9 +3,9 @@
 **Checkpoint:** Phase 5 (orders, payments, inventory) — server only. Earlier phases included. Client not started. Nothing deployed.
 
 ## Phase 5 additions
-- `src/modules/order/*`, `src/modules/payment/*` (`sslcommerz.client.ts`, `payment.logic.ts`, `payment.service.ts`, callbacks), `orders.refundReason`. Env: optional `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_LIVE` (without them: 503 `PAYMENT_NOT_CONFIGURED`).
+- `src/modules/order/*`, `src/modules/payment/*` (`stripe.client.ts`, `payment.logic.ts`, `payment.service.ts`, signed webhook), `orders.refundReason`. Env: `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` (without them: 503 `PAYMENT_NOT_CONFIGURED`).
 - Contract addendum + decisions D-24..D-33. Client rules for `/payment/*` pages are in contract section 7 (render server truth from `GET /orders/by-tran/:tranId`).
-- **Pending external verification:** CI integration run (Mongo), real SSLCommerz sandbox payment, Vercel POC, Google login.
+- **Pending external verification:** CI integration run (Mongo), Stripe test-mode payment/webhook, Vercel POC, Google login.
 
 ## Phase 4 additions
 - `src/modules/user/admin.routes.ts`, `admin.validation.ts`; `UserRepo` gained `list`, `findById`, `setOperatorVerified`. See the Phase 4 addendum in `docs/API-CONTRACT.md` and decisions D-19..D-23.

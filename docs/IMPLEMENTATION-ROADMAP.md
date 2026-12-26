@@ -70,12 +70,12 @@ The master phase order is kept. To avoid rework, the batch-list endpoint is **de
 - User: overview, orders (status filter, badges, retry), payments. Operator: overview + verification banner, add-batch (blocked until verified), my-batches (edit/delete/status/cancel with confirmations), batch orders. Admin: overview + 1 chart, crops CRUD modal, users (verify/unverify, role filter), batches, transactions (+ total revenue). Profile (updates navbar/top bar live).
 **Exit tests:** per-role route-protection tests, **reload-on-private-route stays logged in**, forms, confirmations, empty states, responsive screenshots reviewed.
 
-## Phase 7 — SSLCommerz integration (S + C)
-- S: init client, `POST /api/orders` wiring, callbacks + IPN, **finalize transaction** (validation, atomic conditional inventory, refund_pending path, idempotency), fail/cancel conditional updates.
-- C: pre-order redirect, `/payment/success|fail|cancel` rendering server truth incl. refund-pending message and pending-poll.
-**Exit tests (mocked gateway, CI):** full lifecycle; amount/tran mismatch; forged callback; duplicate callback ×N; ordering (fail after success); IPN; retry rotation; inventory untouched before validation.
-**Real sandbox test:** runs **after Phase 11 deploy** with your sandbox credentials; evidence = your pasted results (labelled "real sandbox").
-**Needs from you (at deploy):** SSLCommerz sandbox store id/password.
+## Phase 7 — Stripe Checkout integration (S + C)
+- S: Stripe Checkout Session creation, `POST /api/orders` wiring, signed raw-body webhook verification, **finalize transaction** (order/amount/currency checks, atomic conditional inventory, refund_pending path, idempotency), expiry/failure handling.
+- C: pre-order redirect and payment outcome pages remain future client work; this server integration does not enable the disabled ordering UI.
+**Exit tests (mocked Stripe client, CI):** full lifecycle; invalid signature; amount/order mismatch; duplicate event ×N; ordering (failure after success); retry rotation; inventory untouched before webhook settlement.
+**Stripe test-mode check:** runs **after Phase 11 deploy** with your test keys and configured webhook; evidence = your pasted results (labelled "externally verified").
+**Needs from you (at deploy):** eligible Stripe account test secret and webhook signing secret, stored only in server environment settings.
 
 ## Phase 8 — Gemini integration (S + C)
 - S: `modules/ai` (catalogue builder, system instruction, structured output, validation of recommended ids, error mapping, limiter). C: `/assistant` chat UI (loading, errors, recommendation cards), links from navbar + user dashboard.
@@ -93,8 +93,8 @@ The master phase order is kept. To avoid rework, the batch-list endpoint is **de
 **Exit:** zero failing tests; known-issues list honest and short.
 
 ## Phase 11 — Independent deployments (S, C, DB)
-- Atlas cluster + DB user + network access; server host (D-2) with env vars; client on Vercel with env vars and rewrite target; Google OAuth redirect/origins; SSLCommerz URLs; `CORS_ORIGINS` + `trustedOrigins`; run seed on production DB with `SEED_CONFIRM_DEMO=true`; bootstrap admin.
-- **I provide a numbered, copy-paste checklist; you perform dashboard actions (I cannot reach these hosts).** Then a scripted live verification you run: health, CORS preflight, login (email + Google), role dashboards, **hard-reload on every route**, batches filters, one sandbox payment (success + fail + cancel), a sold-out/oversell attempt, AI query.
+- Atlas cluster + DB user + network access; server host (D-2) with env vars; client on Vercel with env vars and rewrite target; Google OAuth redirect/origins; Stripe webhook URL and server keys; `CORS_ORIGINS` + `trustedOrigins`; run seed on production DB only with explicit confirmation; bootstrap admin.
+- **I provide a numbered, copy-paste checklist; you perform dashboard actions (I cannot reach these hosts).** Then a scripted live verification you run: health, CORS preflight, login (email + Google), role dashboards, **hard-reload on every route**, batches filters, one Stripe test-mode payment (success + failure + cancel), a sold-out/oversell attempt, AI query.
 **Exit:** I mark items verified **only from your pasted results/screenshots**. Never "deployed" without them.
 
 ## Phase 12 — Final documentation & submission (both)
@@ -104,7 +104,7 @@ The master phase order is kept. To avoid rework, the batch-list endpoint is **de
 
 ## Planned commit map (real commits only; counts reported from git)
 
-**Server — target ≥ 12 (planned ≈ 20):** 1 `chore: scaffold express ts app with env validation` · 2 `feat(db): connect mongoose and add shared constants` · 3 `feat(db): add user crop batch order payment models and indexes` · 4 `ci: add github actions with mongodb replica set` · 5 `docs: add project spec, api contract, schema, security plan` · 6 `feat(auth): configure betterauth with additional fields and jwt plugin` · 7 `feat(auth): add register validation and role hardening hooks` · 8 `feat(auth): add verifyToken and role middlewares` · 9 `feat(user): add profile endpoints and image upload` · 10 `feat(crop): add crop crud with in-use guard` · 11 `feat(batch): add batch crud and status transitions` · 12 `feat(batch): add server-side search filter sort pagination` · 13 `feat(order): add order creation with server-side pricing` · 14 `feat(stats): add aggregation pipelines for dashboards` · 15 `feat(payment): add sslcommerz init and callbacks` · 16 `feat(payment): add atomic inventory finalization and refund pending` · 17 `test(payment): add concurrency and idempotency suites` · 18 `feat(ai): add gemini harvest assistant module` · 19 `chore(seed): add seed and admin bootstrap scripts` · 20 `docs: finalize readme and env example`.
+**Server — target ≥ 12 (planned ≈ 20):** 1 `chore: scaffold express ts app with env validation` · 2 `feat(db): connect mongoose and add shared constants` · 3 `feat(db): add user crop batch order payment models and indexes` · 4 `ci: add github actions with mongodb replica set` · 5 `docs: add project spec, api contract, schema, security plan` · 6 `feat(auth): configure betterauth with additional fields and jwt plugin` · 7 `feat(auth): add register validation and role hardening hooks` · 8 `feat(auth): add verifyToken and role middlewares` · 9 `feat(user): add profile endpoints and image upload` · 10 `feat(crop): add crop crud with in-use guard` · 11 `feat(batch): add batch crud and status transitions` · 12 `feat(batch): add server-side search filter sort pagination` · 13 `feat(order): add order creation with server-side pricing` · 14 `feat(stats): add aggregation pipelines for dashboards` · 15 `feat(payment): add Stripe Checkout and signed webhook` · 16 `feat(payment): add atomic inventory finalization and refund pending` · 17 `test(payment): add concurrency and idempotency suites` · 18 `feat(ai): add gemini harvest assistant module` · 19 `chore(seed): add seed and admin bootstrap scripts` · 20 `docs: finalize readme and env example`.
 
 **Client — target ≥ 20 (planned ≈ 28):** scaffold · design tokens · shadcn primitives · navbar/footer · dashboard shell · api client + token manager · auth client + guards · login · register · home hero + motion · home sections · batch card · batches page · batch details · pre-order form · about + 404 + loading · user dashboard · user orders/payments · operator overview · add-batch · my-batches · batch orders · admin overview + chart · admin crops · admin users/batches/transactions · profile · payment result pages · assistant UI · search/filter/sort/pagination UI · tests · docs/README.
 
@@ -121,7 +121,7 @@ At the end of each repo segment I update `HANDOFF.md` in that repo: contract ver
 | Risk | Mitigation |
 |---|---|
 | No real MongoDB in this workspace | Phase 1 spike → GitHub Actions replica set; runs only after your manual push, results pasted by you |
-| Can't reach SSLCommerz/Gemini/hosts from here | Mocks for CI; real runs by you at Phase 11 with scripted checklist |
+| Can't reach Stripe/Gemini/hosts from here | Mocks for CI; real runs by you at Phase 11 with scripted checklist |
 | Rewrite-proxy cookie behaviour unverified | Phase 2 spike + Option B fallback |
 | Hosting terms/quotas/cold starts | Vercel Hobby academic-use terms unclear → not production-approved; compare via POC; safer candidate Railway Hobby; Render free rejected for production use |
 | Free-tier Gemini limits | Friendly 429 handling; per-user limiter; one call per question |

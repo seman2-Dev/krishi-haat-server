@@ -4,8 +4,8 @@ import { toPaisa, computeTotalPaisa, fromPaisa } from '../../utils/pricing.js';
 import type { AppUser } from '../user/user.repo.js';
 import type { BatchRecord, BatchRepo } from '../batch/batch.repo.js';
 import { orderability } from '../batch/batch.rules.js';
-import { GATEWAY_MAX_PAISA, GATEWAY_MIN_PAISA, generateTranId } from '../payment/payment.logic.js';
-import { GatewayError, type GatewayClient } from '../payment/sslcommerz.client.js';
+import { PAYMENT_MAX_PAISA, PAYMENT_MIN_PAISA, generateTranId } from '../payment/payment.logic.js';
+import { StripeClientError, type PaymentGateway } from '../payment/stripe.client.js';
 import type { OrderRecord, OrderRepo } from './order.repo.js';
 import type { z } from 'zod';
 import type { createOrderSchema } from './order.validation.js';
@@ -13,7 +13,7 @@ import type { createOrderSchema } from './order.validation.js';
 export interface OrderServiceDeps {
   orders: OrderRepo;
   batches: BatchRepo;
-  gateway: GatewayClient;
+  gateway: PaymentGateway;
   env: Pick<Env, 'SERVER_PUBLIC_URL' | 'CLIENT_URL'>;
   now?: () => Date;
   newTranId?: (now: Date) => string;
@@ -23,8 +23,7 @@ export function createOrderService(deps: OrderServiceDeps) {
   const { orders, batches, gateway } = deps;
   const now = deps.now ?? (() => new Date());
   const newTranId = deps.newTranId ?? generateTranId;
-  const base = deps.env.SERVER_PUBLIC_URL.replace(/\/+$/, '');
-  const urls = { successUrl: `${base}/api/payment/success`, failUrl: `${base}/api/payment/fail`, cancelUrl: `${base}/api/payment/cancel`, ipnUrl: `${base}/api/payment/ipn` };
+  const clientBase = deps.env.CLIENT_URL.replace(/\/+$/, '');
 
   const requireGateway = () => {
     if (!gateway.isConfigured()) throw new ApiError(503, 'PAYMENT_NOT_CONFIGURED', 'Online payment is not available right now');
@@ -47,7 +46,7 @@ export function createOrderService(deps: OrderServiceDeps) {
 
   const amountPaisa = (b: Pick<BatchRecord, 'pricePerKg' | 'deliveryCharge'>, qty: number) => {
     const p = computeTotalPaisa(qty, b.pricePerKg, b.deliveryCharge);
-    if (!Number.isSafeInteger(p) || p < GATEWAY_MIN_PAISA || p > GATEWAY_MAX_PAISA) {
+    if (!Number.isSafeInteger(p) || p < PAYMENT_MIN_PAISA || p > PAYMENT_MAX_PAISA) {
       throw new ApiError(400, 'VALIDATION_ERROR', 'Order total must be between 10.00 and 500000.00 BDT', [{ path: 'quantityKg', message: 'Order total must be between 10.00 and 500000.00 BDT' }]);
     }
     return p;
@@ -55,14 +54,18 @@ export function createOrderService(deps: OrderServiceDeps) {
 
   async function startPayment(order: OrderRecord, buyer: Pick<AppUser, 'name' | 'email'>): Promise<{ gatewayUrl: string }> {
     try {
-      return await gateway.init({
-        tranId: order.tranId, amountPaisa: toPaisa(order.totalAmount),
-        customer: { name: buyer.name, email: buyer.email, phone: order.buyerPhone, address: order.deliveryAddress, district: order.deliveryDistrict },
-        productName: `${order.cropName} (${order.quantityKg} kg)`, ...urls,
+      return await gateway.createCheckout({
+        orderId: order.id,
+        tranId: order.tranId,
+        amountPaisa: toPaisa(order.totalAmount),
+        buyerEmail: buyer.email,
+        productName: `${order.cropName} (${order.quantityKg} kg)`,
+        successUrl: `${clientBase}/payment/success?tranId=${encodeURIComponent(order.tranId)}&session_id={CHECKOUT_SESSION_ID}`,
+        cancelUrl: `${clientBase}/payment/cancel?tranId=${encodeURIComponent(order.tranId)}`,
       });
     } catch (e) {
       await orders.failIfPending(order.id, order.tranId); // the order is marked failed, never left pending
-      if (e instanceof GatewayError || e instanceof Error) throw new ApiError(502, 'PAYMENT_GATEWAY_ERROR', 'The payment gateway could not start the payment. Nothing was charged.');
+      if (e instanceof StripeClientError) throw new ApiError(502, 'PAYMENT_GATEWAY_ERROR', 'The payment gateway could not start the payment. Nothing was charged.');
       throw e;
     }
   }

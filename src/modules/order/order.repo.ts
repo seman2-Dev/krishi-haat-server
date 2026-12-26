@@ -65,7 +65,7 @@ export interface OrderRepo {
   /** Failed/cancelled attempt: ledger row (once per tranId+status, never next to a VALID one) + conditional order failure. */
   recordNegative(order: OrderRecord, tranId: string, status: 'FAILED' | 'CANCELLED'): Promise<void>;
   /** The atomic settlement of a VALIDATED payment (see implementation notes). */
-  finalizeValid(order: OrderRecord, tranId: string, gateway: { valId: string; cardType?: string }): Promise<FinalizeOutcome>;
+  finalizeValid(order: OrderRecord, tranId: string, gateway: { checkoutSessionId: string; paymentIntentId: string }): Promise<FinalizeOutcome>;
 }
 
 type Raw = Record<string, unknown> & { _id: { toString(): string } };
@@ -186,7 +186,7 @@ export const mongooseOrderRepo: OrderRepo = {
         if (await Payment.exists({ tranId, status: 'VALID' }).session(session)) { out = { result: 'duplicate' }; return; }
         const cur = await Order.findById(order.id).session(session).lean();
         if (!cur) throw new Error('order vanished during finalize');
-        await Payment.create([paymentRow(order, tranId, 'VALID', { valId: gw.valId, cardType: gw.cardType })], { session });
+        await Payment.create([paymentRow(order, tranId, 'VALID', { checkoutSessionId: gw.checkoutSessionId, paymentIntentId: gw.paymentIntentId })], { session });
         if (cur.paymentStatus !== 'unpaid') { out = { result: 'extra_payment' }; return; }
         const unpaid = { _id: cur._id, paymentStatus: 'unpaid' as const };
         if (cur.status === 'cancelled') {

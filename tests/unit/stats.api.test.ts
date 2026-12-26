@@ -7,8 +7,7 @@ import { orderBody, orderWorld } from '../support/orderFixtures.js';
 async function world() {
   const w = await orderWorld();
   const o1 = (await w.place(w.a.buyer, orderBody(w.batch.id, { quantityKg: 10 }))).body.order;
-  const v = w.t.gateway.addValid(o1.tranId, '1260.00');
-  await w.callback('success', { tran_id: o1.tranId, val_id: v, status: 'VALID', amount: '1260.00' });
+  await w.webhook({ kind: 'paid', sessionId: 'cs_test_stats', orderId: o1.id, tranId: o1.tranId, amountPaisa: 126000, currency: 'bdt', paymentIntentId: 'pi_test_stats' });
   await w.place(w.a.buyer, orderBody(w.batch.id, { quantityKg: 5 })); // stays pending/unpaid
   return w;
 }

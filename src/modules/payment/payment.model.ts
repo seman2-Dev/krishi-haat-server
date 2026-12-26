@@ -7,8 +7,8 @@ const paymentSchema = new Schema(
     orderId: { type: Schema.Types.ObjectId, ref: 'Order', required: true },
     batchId: { type: Schema.Types.ObjectId, ref: 'Batch', required: true },
     tranId: { type: String, required: true },
-    /** SSLCommerz validation id (VALID payments only). */
-    valId: { type: String },
+    checkoutSessionId: { type: String },
+    paymentIntentId: { type: String },
     amount: { type: Number, required: true, min: 0 },
     currency: { type: String, required: true, default: 'BDT', enum: ['BDT'] },
     status: { type: String, required: true, enum: PAYMENT_STATUSES },

@@ -1,23 +1,28 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { asyncHandler } from '../../utils/asyncHandler.js';
-import type { Logger } from '../../utils/logger.js';
-import type { CallbackOutcome, PaymentService } from './payment.service.js';
+import { StripeWebhookSignatureError } from './stripe.client.js';
+import type { PaymentService } from './payment.service.js';
 
-/**
- * Public gateway callbacks (form-encoded POST, no cookies, no auth). Nothing in the body is trusted except tran_id/val_id, which are only
- * lookup keys; money is settled solely from the server-side Validation API (payment.service.ts). Browser callbacks end in 303 -> client page.
- */
-export function createPaymentRouter(deps: { svc: PaymentService; clientUrl: string; logger: Logger }): Router {
+/** Stripe requires the exact raw request body to verify webhook signatures. */
+export function createPaymentRouter(deps: { svc: PaymentService }): Router {
   const r = Router();
-  const base = deps.clientUrl.replace(/\/+$/, '');
-  const go = (o: CallbackOutcome) => `${base}/payment/${o.result}${o.tranId ? `?tranId=${encodeURIComponent(o.tranId)}` : ''}`;
 
-  r.post('/success', asyncHandler(async (req, res) => { res.redirect(303, go(await deps.svc.success(req.body))); }));
-  r.post('/fail', asyncHandler(async (req, res) => { res.redirect(303, go(await deps.svc.fail(req.body))); }));
-  r.post('/cancel', asyncHandler(async (req, res) => { res.redirect(303, go(await deps.svc.cancel(req.body))); }));
-  r.post('/ipn', async (req, res) => {
-    try { await deps.svc.ipn(req.body); } catch (e) { deps.logger.error({ event: 'payment.ipn_error', err: e instanceof Error ? e.message : 'unknown' }, 'ipn processing failed'); }
-    res.status(200).json({ success: true }); // contract: always 200
-  });
+  r.post('/webhook', express.raw({ type: 'application/json', limit: '100kb' }), asyncHandler(async (req, res) => {
+    const signature = req.header('stripe-signature');
+    if (!Buffer.isBuffer(req.body) || !signature) {
+      res.status(400).json({ success: false });
+      return;
+    }
+    try {
+      await deps.svc.webhook(req.body, signature);
+    } catch (error) {
+      if (error instanceof StripeWebhookSignatureError) {
+        res.status(400).json({ success: false });
+        return;
+      }
+      throw error;
+    }
+    res.status(200).json({ success: true });
+  }));
   return r;
 }

@@ -8,7 +8,7 @@ import { createLogger } from './utils/logger.js';
 import { createAuth } from './auth/auth.js';
 import { mongoAuthDatabase } from './auth/mongoDatabase.js';
 import { mongooseOrderRepo } from './modules/order/order.repo.js';
-import { createSslcommerzClient } from './modules/payment/sslcommerz.client.js';
+import { createStripeClient } from './modules/payment/stripe.client.js';
 import { mongooseStatsRepo } from './modules/stats/stats.repo.js';
 import { mongooseUserRepo } from './modules/user/user.repo.js';
 import { mongooseCropRepo } from './modules/crop/crop.repo.js';
@@ -20,7 +20,7 @@ async function main() {
   await connectDb(env.MONGODB_URI, env.MONGODB_DB);
   logger.info('MongoDB connected');
   const auth = createAuth(env, mongoAuthDatabase(env));
-  const app = createApp(env, { auth, users: mongooseUserRepo, crops: mongooseCropRepo, batches: mongooseBatchRepo, stats: mongooseStatsRepo, imageHost: createImgbbHost(env.IMGBB_API_KEY), ai: createGeminiClient({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }), orders: mongooseOrderRepo, gateway: createSslcommerzClient(env) });
+  const app = createApp(env, { auth, users: mongooseUserRepo, crops: mongooseCropRepo, batches: mongooseBatchRepo, stats: mongooseStatsRepo, imageHost: createImgbbHost(env.IMGBB_API_KEY), ai: createGeminiClient({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }), orders: mongooseOrderRepo, gateway: createStripeClient(env) });
   const server = app.listen(env.PORT, () => logger.info(`krishihaat-server listening on :${env.PORT}`));
   let closing = false;
   const shutdown = (signal: string) => {

@@ -20,7 +20,7 @@ describe('POST /api/orders — happy path and server-side pricing', () => {
     const { a, batch, place, t } = await orderWorld();
     const res = await place(a.buyer, orderBody(batch.id));
     expect(res.status).toBe(201);
-    expect(res.body.gatewayUrl).toMatch(/^https:\/\/sandbox\.sslcommerz\.com\//);
+    expect(res.body.gatewayUrl).toMatch(/^https:\/\/checkout\.stripe\.com\//);
     expect(res.body.order).toMatchObject({
       batchId: batch.id, quantityKg: 10, pricePerKg: 120, deliveryCharge: 60, totalAmount: 1260, status: 'pending', paymentStatus: 'unpaid',
       buyerName: 'Buyer One', farmName: 'Green Farm', cropName: 'Himsagar Mango',
@@ -29,9 +29,13 @@ describe('POST /api/orders — happy path and server-side pricing', () => {
     expect(t.store.batches[0]!.availableKg).toBe(100); // inventory untouched at creation and at init
     expect(t.store.payments).toHaveLength(0);
     // the gateway received only the server-computed amount and the callback URLs built from SERVER_PUBLIC_URL
-    expect(t.gateway.initCalls).toHaveLength(1);
-    expect(t.gateway.initCalls[0]).toMatchObject({ tranId: res.body.order.tranId, amountPaisa: 126000, successUrl: 'http://localhost:5000/api/payment/success', ipnUrl: 'http://localhost:5000/api/payment/ipn' });
-    expect(JSON.stringify(res.body)).not.toMatch(/store_passwd|password|previousTranIds|operatorEmail/i);
+    expect(t.gateway.checkoutCalls).toHaveLength(1);
+    expect(t.gateway.checkoutCalls[0]).toMatchObject({
+      orderId: res.body.order.id, tranId: res.body.order.tranId, amountPaisa: 126000, buyerEmail: 'buyer@example.com',
+      successUrl: `http://localhost:3000/payment/success?tranId=${res.body.order.tranId}&session_id={CHECKOUT_SESSION_ID}`,
+      cancelUrl: `http://localhost:3000/payment/cancel?tranId=${res.body.order.tranId}`,
+    });
+    expect(JSON.stringify(res.body)).not.toMatch(/password|previousTranIds|operatorEmail/i);
   });
   it('totals use integer paisa: 3 kg x 19.99 + 35.50', async () => {
     const { a, mkBatch, place } = await orderWorld();
@@ -55,7 +59,7 @@ describe('POST /api/orders — mass assignment and price manipulation', () => {
       expect((await place(a.buyer, orderBody(batch.id, extra))).status, JSON.stringify(extra)).toBe(400);
     }
     expect(t.store.orders).toHaveLength(0);
-    expect(t.gateway.initCalls).toHaveLength(0);
+    expect(t.gateway.checkoutCalls).toHaveLength(0);
   });
 });
 
@@ -145,17 +149,15 @@ describe('POST /api/orders — gateway', () => {
     const res = await place(a.buyer, orderBody(batch.id));
     expect([res.status, res.body.error.code]).toEqual([503, 'PAYMENT_NOT_CONFIGURED']);
     expect(t.store.orders).toHaveLength(0);
-    expect(t.gateway.initCalls).toHaveLength(0);
+    expect(t.gateway.checkoutCalls).toHaveLength(0);
   });
   it('gateway refuses or is unreachable: 502 PAYMENT_GATEWAY_ERROR, the order is marked failed (never left pending), stock untouched', async () => {
-    for (const mode of ['refused', 'unreachable'] as const) {
-      const { a, batch, place, t } = await orderWorld();
-      t.gateway.initFails = mode;
-      const res = await place(a.buyer, orderBody(batch.id));
-      expect([res.status, res.body.error.code], mode).toEqual([502, 'PAYMENT_GATEWAY_ERROR']);
-      expect(t.store.orders[0]).toMatchObject({ status: 'failed', paymentStatus: 'unpaid' });
-      expect(t.store.batches[0]!.availableKg).toBe(100);
-    }
+    const { a, batch, place, t } = await orderWorld();
+    t.gateway.checkoutFails = true;
+    const res = await place(a.buyer, orderBody(batch.id));
+    expect([res.status, res.body.error.code]).toEqual([502, 'PAYMENT_GATEWAY_ERROR']);
+    expect(t.store.orders[0]).toMatchObject({ status: 'failed', paymentStatus: 'unpaid' });
+    expect(t.store.batches[0]!.availableKg).toBe(100);
   });
   it('transaction ids are unique per attempt; a collision is retried transparently', async () => {
     const { a, batch, place, t } = await orderWorld();
@@ -169,9 +171,9 @@ describe('POST /api/orders — gateway', () => {
 describe('retry payment (I-4)', () => {
   const failedOrder = async () => {
     const w = await orderWorld();
-    w.t.gateway.initFails = 'refused';
+    w.t.gateway.checkoutFails = true;
     const first = await w.place(w.a.buyer, orderBody(w.batch.id));
-    w.t.gateway.initFails = 'no';
+    w.t.gateway.checkoutFails = false;
     return { ...w, first: w.t.store.orders[0]!, firstRes: first };
   };
   it('retries on the SAME order with a NEW tranId, keeps the previous id, no duplicate order, no stock change', async () => {
@@ -181,7 +183,7 @@ describe('retry payment (I-4)', () => {
     expect(res.status).toBe(200);
     expect(res.body.order).toMatchObject({ id: first.id, status: 'pending', paymentStatus: 'unpaid' });
     expect(res.body.order.tranId).not.toBe(oldTran);
-    expect(res.body.gatewayUrl).toMatch(/^https:\/\/sandbox\.sslcommerz\.com\//);
+    expect(res.body.gatewayUrl).toMatch(/^https:\/\/checkout\.stripe\.com\//);
     expect(t.store.orders).toHaveLength(1);
     expect(t.store.orders[0]!.previousTranIds).toEqual([oldTran]);
     expect(t.store.batches[0]!.availableKg).toBe(100);
@@ -225,10 +227,10 @@ describe('retry payment (I-4)', () => {
     expect((await retry()).status).toBe(503);
     expect(t.store.orders[0]!.previousTranIds).toEqual([]);
     t.gateway.configured = true;
-    t.gateway.initFails = 'unreachable';
+    t.gateway.checkoutFails = true;
     expect((await retry()).status).toBe(502);
     expect(t.store.orders[0]).toMatchObject({ status: 'failed' });
-    t.gateway.initFails = 'no';
+    t.gateway.checkoutFails = false;
     expect((await retry()).status).toBe(200);
     expect(t.store.orders[0]!.previousTranIds).toHaveLength(2);
   });

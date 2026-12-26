@@ -13,7 +13,7 @@ import { mongooseUserRepo } from '../../src/modules/user/user.repo.js';
 import { mongooseCropRepo } from '../../src/modules/crop/crop.repo.js';
 import { mongooseBatchRepo } from '../../src/modules/batch/batch.repo.js';
 import { mongooseOrderRepo } from '../../src/modules/order/order.repo.js';
-import { createSslcommerzClient } from '../../src/modules/payment/sslcommerz.client.js';
+import { createStripeClient } from '../../src/modules/payment/stripe.client.js';
 import { testEnv } from '../helpers.js';
 import { connectTestDb, dropAndDisconnect, hasMongo } from './setup.js';
 
@@ -34,7 +34,7 @@ describe.skipIf(!hasMongo)('BetterAuth on the MongoDB adapter (real replica set)
     await connectTestDb();
     const env = testEnv();
     auth = createAuth(env, mongoAuthDatabase(env));
-    app = createApp(env, { auth, users: mongooseUserRepo, crops: mongooseCropRepo, batches: mongooseBatchRepo, stats: mongooseStatsRepo, ai: createGeminiClient({ model: 'x' }), imageHost: createImgbbHost(undefined), orders: mongooseOrderRepo, gateway: createSslcommerzClient(env), limits: { global: 100000, auth: 100000 } });
+    app = createApp(env, { auth, users: mongooseUserRepo, crops: mongooseCropRepo, batches: mongooseBatchRepo, stats: mongooseStatsRepo, ai: createGeminiClient({ model: 'x' }), imageHost: createImgbbHost(undefined), orders: mongooseOrderRepo, gateway: createStripeClient(env), limits: { global: 100000, auth: 100000 } });
   });
   afterAll(dropAndDisconnect);
 

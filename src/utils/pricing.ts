@@ -11,7 +11,7 @@ export function computeTotalAmount(quantityKg: number, pricePerKg: number, deliv
   return fromPaisa(computeTotalPaisa(quantityKg, pricePerKg, deliveryCharge));
 }
 
-/** Gateway amount comparison: exact in paisa (SSLCommerz returns strings like "1050.00"). */
+/** Payment amount comparison: exact in paisa. */
 export function amountsMatch(expectedBdt: number, gatewayAmount: string | number): boolean {
   const g = typeof gatewayAmount === 'number' ? gatewayAmount : Number(gatewayAmount);
   if (!Number.isFinite(g)) return false;

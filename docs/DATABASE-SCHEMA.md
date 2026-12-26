@@ -115,11 +115,11 @@ Invariants (enforced in services, asserted by tests): `paid ⇒ status ∈ {conf
 | `_id` | ObjectId | auto |
 | `orderId`, `batchId` | ObjectId | required |
 | `tranId` | String | same as the order's `tranId` at the time of the attempt |
-| `valId` | String | SSLCommerz validation id (**VALID only**) |
+| `checkoutSessionId`, `paymentIntentId` | String | Stripe identifiers for a successfully paid Checkout Session |
 | `amount` | Number | BDT, ≥ 0 |
 | `currency` | String | `'BDT'` |
 | `status` | String | `'VALID' \| 'FAILED' \| 'CANCELLED'` |
-| `cardType` | String | method from gateway (e.g. `bKash`, `VISA`) when available |
+| `cardType` | String | Reserved for payment display; Stripe webhook currently does not populate it |
 | `buyerEmail`, `operatorEmail`, `cropName` | String | copied for history/analytics |
 | `createdAt` | Date | timestamps |
 

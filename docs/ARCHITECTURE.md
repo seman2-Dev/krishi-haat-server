@@ -13,11 +13,11 @@ Companion to PROJECT-SPEC.md. Nothing here is implemented yet; items marked **[v
    ├─ fetch + Authorization: Bearer <JWT> ──► Vercel (candidate): krishihaat-server (Express)
    │                                            ├─ /api/auth/*   BetterAuth (MongoDB adapter)
    │                                            ├─ /api/...      feature modules (REST)
-   │                                            ├─ /api/payment/* SSLCommerz callbacks (public, form-POST)
+   │                                            ├─ /api/payment/webhook Stripe signed webhook (public, raw JSON)
    │                                            └─ /api/ai/*     Gemini (server-only key)
    │                                                     │
-   └─ redirect ─► SSLCommerz sandbox ──callbacks──► server ──► MongoDB Atlas
-                                                     └─ 303 redirect ─► client /payment/{success|fail|cancel}
+   └─ redirect ─► Stripe Checkout ─► client /payment/{success|cancel}
+                           └─ signed webhook ─► server ─► MongoDB Atlas
 ```
 
 The only coupling between repos is the HTTPS REST API documented in `API-CONTRACT.md`, plus the three callback redirect URLs (`CLIENT_URL/payment/*`).
@@ -40,11 +40,11 @@ krishihaat-server/
 │  │  ├─ crop/       crop.*
 │  │  ├─ batch/      batch.*        (CRUD, search/filter/sort/paginate, status transitions)
 │  │  ├─ order/      order.*        (create, my orders, retry, by-tran)
-│  │  ├─ payment/    payment.*      (init, success/fail/cancel/ipn, finalize, my payments)
+│  │  ├─ payment/    payment.*      (Stripe Checkout, signed webhook, finalize, my payments)
 │  │  ├─ ai/         ai.*           (Gemini client, catalogue builder, chat)
 │  │  ├─ admin/      admin.*        (users, verify, batches, payments, stats — thin, calls other services)
 │  │  └─ stats/      stats.*        (aggregation pipelines for user/operator/admin)
-│  ├─ utils/           ApiError, asyncHandler, pagination, escapeRegex, sslcommerz.client.ts, gemini.client.ts
+│  ├─ utils/           ApiError, asyncHandler, pagination, escapeRegex, gemini.client.ts
 │  └─ scripts/         seed.ts, bootstrap-admin.ts
 ├─ tests/              # integration + concurrency (use real MongoDB)
 ├─ docs/               # PROJECT-SPEC … IMPLEMENTATION-ROADMAP, API-CONTRACT (canonical)
@@ -122,39 +122,39 @@ Data fetching: public pages (`/`, `/batches`, `/batches/[id]`) are Server Compon
 
 ## 5. Request lifecycle, CORS, errors
 
-Order of middleware: `helmet` → `cors(allow-list)` → request-id/pino-http → **BetterAuth handler** (raw body) → `express.json({limit:'100kb'})` + `express.urlencoded` (for SSLCommerz) → rate limiters → routers → `notFound` → `errorHandler`.
+Order of middleware: `helmet` → `cors(allow-list)` → request-id/pino-http → **BetterAuth handler** (raw body) → signed Stripe webhook with `express.raw({limit:'100kb'})` → `express.json({limit:'100kb'})` → rate limiters → routers → `notFound` → `errorHandler`.
 
 CORS: explicit allow-list from `CORS_ORIGINS` (client production origin + optional preview + localhost for dev); `credentials:true`; methods/headers explicit; `Authorization` allowed; preflight cached. Same list feeds BetterAuth `trustedOrigins`. Wildcards never used with credentials.
 
 ---
 
-## 6. Payment architecture (SSLCommerz sandbox)
+## 6. Payment architecture (Stripe Checkout)
 
 ### 6.1 Endpoints
-`POST /api/orders` (verifyUser) → validates, creates order, calls SSLCommerz **init** → returns `{ orderId, tranId, gatewayUrl }`. Client does `window.location = gatewayUrl`.
-Callbacks (public, `application/x-www-form-urlencoded`, no auth, **no trust in body fields except `tran_id`/`val_id`**): `POST /api/payment/success|fail|cancel`, plus `POST /api/payment/ipn` (server-to-server safety net if the buyer closes the tab; same `finalize` code path). Each ends with **303 → `CLIENT_URL/payment/<result>?tranId=…`**.
+`POST /api/orders` (verifyUser) → validates, creates order, creates a Stripe Checkout Session → returns `{ order, gatewayUrl }`. The client redirects to the HTTPS Stripe Checkout URL.
+`POST /api/payment/webhook` accepts Stripe events with a `Stripe-Signature` header and the exact raw JSON body. The SDK verifies the signature with `STRIPE_WEBHOOK_SECRET` before the event is processed. Stripe Checkout returns the browser to the client directly; these redirects are never used to settle payment.
 
 `tranId` format: `KH-<yyyymmdd>-<12 random url-safe chars>` (crypto-random, unique index).
 
-### 6.2 Finalization algorithm (success/IPN) — idempotent and crash-safe
-1. Load order by `tranId` (or `previousTranIds`). Unknown → 404-style redirect to fail page; log.
-2. Call **Validation API** (`val_id`, store credentials, server-side). Require: status `VALID|VALIDATED`, `tran_id` equals order's, `currency==='BDT'`, **amount equals `order.totalAmount`** (compared in paisa/integers), store match. Any mismatch → treat as failed/suspicious, no state change beyond a FAILED payment record.
+### 6.2 Finalization algorithm — idempotent and crash-safe
+1. Verify Stripe's webhook signature using the raw request bytes. Invalid signatures are rejected; browser redirects and unsigned payloads never settle a payment.
+2. Load order by signed `tranId` (or `previousTranIds`), and require matching order id, `client_reference_id`/metadata, paid status, BDT currency, and exact integer-paisa amount. Unknown or mismatching events do not reserve stock.
 3. Run **one MongoDB transaction** (Atlas replica set):
    a. Insert `payments` VALID record. A **unique compound index** `{tranId:1, status:1}` makes a duplicate VALID callback fail with E11000 → caught → *already processed* → skip to step 4 (idempotent).
    b. `Batch.findOneAndUpdate({_id, status:'open', availableKg:{$gte:q}}, {$inc:{availableKg:-q}}, {new:true})` — the **atomic conditional update** from Challenge 4.
    c. If result non-null → `Order.updateOne({_id, paymentStatus:'unpaid'}, {status:'confirmed', paymentStatus:'paid'})`.
       If null → `Order.updateOne({_id, paymentStatus:'unpaid'}, {status:'cancelled', paymentStatus:'refund_pending'})`; **payment record is kept**.
    d. Commit. `WriteConflict` is retried by `withTransaction`.
-4. Redirect to `/payment/success?tranId=…`. The page then calls `GET /api/orders/by-tran/:tranId` (authenticated, owner-only) and renders **confirmed** or **"sold out — refund pending"** from the server's data, never from the query string.
+4. Stripe redirects to the client success URL. The page then calls `GET /api/orders/by-tran/:tranId` (authenticated, owner-only) and renders **confirmed** or **"sold out — refund pending"** from the server's data, never from the query string.
    *(If transactions are unavailable the fallback is an ordered, compensating sequence with the same unique index; I recommend not shipping that — see D-8.)*
 
-**Fail/cancel:** `Order.updateOne({_id, status:'pending'}, {status:'failed'})` — **conditional**, so a late fail callback can never downgrade a paid order — plus a FAILED/CANCELLED payment record (unique on `{tranId, status}` to dedupe).
+**Expired/failed checkout:** conditionally mark an unpaid attempt failed and append a FAILED payment record. A late failure event cannot downgrade a paid order.
 
 ### 6.3 Never-trust list
-Frontend success flags, callback query/body amounts, `status` field in the callback body without Validation API confirmation, any `availableKg` change before step 3b.
+Frontend success flags, unsigned webhook payloads, query parameters, amounts not matching the server-side order, any `availableKg` change before step 3b.
 
 ### 6.4 Testing reality
-Automated tests mock the SSLCommerz HTTP API (this workspace cannot reach it). **Real sandbox results can only come from a deployed server + your sandbox credentials**; the final report will label which results are mocked-automated and which are real-sandbox, and I will not fabricate the latter.
+Automated tests mock Stripe SDK session creation and signed-event parsing. **Real Stripe test-mode results require an eligible Stripe account, test keys, and a configured webhook**; the final report will label which results are mocked and which are externally verified.
 
 ---
 
@@ -188,7 +188,7 @@ Automated tests mock the SSLCommerz HTTP API (this workspace cannot reach it). *
 | Static | `tsc --noEmit`, ESLint (both repos) | Types, lint |
 | Unit | Vitest | pricing calc, status transition table, pagination/sort builders, regex escape, Zod schemas, token manager |
 | API integration | Vitest + Supertest + **real MongoDB** | Auth, role matrix (401/403/200 for every endpoint × role), ownership/IDOR, crop-in-use delete, batch rules, orders, search/filter/sort/pagination, stats pipelines |
-| Payment lifecycle | same, SSLCommerz HTTP mocked | init → success/fail/cancel, amount/tran mismatch, duplicate callback, late fail after success, IPN, retry rotates tranId |
+| Payment lifecycle | same, Stripe SDK mocked | Checkout Session creation, signed webhook verification, amount/order mismatch, duplicate events, late failure, retry rotates tranId |
 | Concurrency | same, `Promise.all` of N finalizers | No overselling (see §7) |
 | Client unit/component | Vitest + RTL + MSW | Forms/validation, StatusBadge map, URL-param filter logic, AuthGuard no-redirect-while-loading |
 | Responsive/E2E | Playwright (preinstalled here) against a mock API | Layout at 375/768/1280, direct-navigation and reload on every route, keyboard focus, sidebar collapse |
@@ -198,8 +198,8 @@ Automated tests mock the SSLCommerz HTTP API (this workspace cannot reach it). *
 A checklist row turns ✅ only with a linked test name or a recorded manual verification (date, environment, evidence). Mocked ≠ real; reported separately.
 
 ### 9.3 Constraints and mitigations
-- This workspace can't reach Atlas/SSLCommerz/Gemini/live URLs → integration tests need a local/CI MongoDB (Phase 1 spike, PROJECT-SPEC §8). **GitHub Actions** with a Mongo replica-set service is the guaranteed path and doubles as the submission's evidence.
-- Live verification (CORS, reload-on-every-route, SSLCommerz sandbox, Google login, Gemini) is a **scripted checklist you run on the deployed apps**; you paste results; I mark items from your evidence only.
+- This workspace can't reach Atlas/Stripe/Gemini/live URLs → integration tests need a local/CI MongoDB (Phase 1 spike, PROJECT-SPEC §8). **GitHub Actions** with a Mongo replica-set service is the guaranteed path and doubles as the submission's evidence.
+- Live verification (CORS, reload-on-every-route, Stripe test mode, Google login, Gemini) is a **scripted checklist you run on the deployed apps**; you paste results; I mark items from your evidence only.
 - Playwright cannot reach the real API from here → uses a mock server for UI/responsive tests.
 
 ---
@@ -211,7 +211,7 @@ A checklist row turns ✅ only with a linked test name or a recorded manual veri
 | Client | Vercel project from `krishihaat-client`. Env: `NEXT_PUBLIC_API_URL`, `API_REWRITE_TARGET` (server origin, for `/api/auth/*` rewrite), `NEXT_PUBLIC_APP_URL`. |
 | Server | Host **not final** (D-2). Code stays host-agnostic: `app.ts` builds the Express app; `server.ts` calls `listen` (Railway/Render/Fly); a thin entry file default-exports the app for Vercel. `/api/health` for checks. HTTPS enforced by the host. |
 | DB | Atlas cluster; IP allow-list per host (or 0.0.0.0/0 with strong credentials if the host has no static egress — documented trade-off); least-privilege DB user. |
-| Callbacks | `SSLCOMMERZ_*_URL = https://<server>/api/payment/{success,fail,cancel,ipn}`, built from `SERVER_PUBLIC_URL` (never localhost in production; env validation refuses localhost when `NODE_ENV=production`). |
+| Payments | Stripe webhook destination `https://<server>/api/payment/webhook`; set `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in server environment settings. |
 | Google | OAuth client (Web). Redirect URI `https://<client>/api/auth/callback/google` (Option A). Authorised JS origin = client origin. |
 | CORS / trusted origins | Both from `CORS_ORIGINS`. |
 | Cold starts | Measured in the POC on each candidate (cold vs warm latency, limits, quotas). If a critical test fails, work stops and alternatives are presented **before** any hosting architecture change. |
@@ -220,7 +220,7 @@ A checklist row turns ✅ only with a linked test name or a recorded manual veri
 
 ## 11. Environment variable catalogue (names only — values never committed)
 
-**Server `.env`:** `NODE_ENV`, `PORT`, `SERVER_PUBLIC_URL`, `CLIENT_URL`, `CORS_ORIGINS`, `MONGODB_URI`, `MONGODB_DB`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `JWT_EXPIRES_IN` (if configurable), `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_LIVE` (false), `GEMINI_API_KEY`, `GEMINI_MODEL`, `IMGBB_API_KEY` (if D-3 = proxy), `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`, `SEED_CONFIRM_DEMO`.
+**Server `.env`:** `NODE_ENV`, `PORT`, `SERVER_PUBLIC_URL`, `CLIENT_URL`, `CORS_ORIGINS`, `MONGODB_URI`, `MONGODB_DB`, `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `IMGBB_API_KEY` (if D-3 = proxy), `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME`, `SEED_CONFIRM_DEMO`.
 **Client `.env.local`:** `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_APP_URL`, `API_REWRITE_TARGET`.
 Both repos ship `.env.example` with names and comments only and a CI secret-scan step.
 

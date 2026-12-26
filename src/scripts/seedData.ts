@@ -22,6 +22,14 @@ export const SEED_CROPS: SeedCrop[] = [
   { name: 'Hilsa', category: 'Fish', image: IMG('hilsa'), season: 'Monsoon', description: 'River hilsa, caught fresh.' },
   { name: 'Sundarbans Honey', category: 'Honey & Dairy', image: IMG('honey'), season: 'Spring', description: 'Wild-harvest khalisha honey.' },
   { name: 'Green Chilli', category: 'Spice', image: IMG('chilli'), season: 'Year-round', description: 'Hot, fresh green chilli.' },
+  { name: 'Chinigura Rice', category: 'Rice & Grain', image: IMG('chinigura'), season: 'Year-round', description: 'Fragrant short-grain rice from local fields.' },
+  { name: 'Kalijira Rice', category: 'Rice & Grain', image: IMG('kalijira'), season: 'Year-round', description: 'Aromatic tiny-grain rice, carefully milled.' },
+  { name: 'Rui', category: 'Fish', image: IMG('rui'), season: 'Year-round', description: 'Fresh farm-raised rui, prepared for the market.' },
+  { name: 'Pabda', category: 'Fish', image: IMG('pabda'), season: 'Monsoon', description: 'Freshwater pabda from local fish growers.' },
+  { name: 'Mustard Flower Honey', category: 'Honey & Dairy', image: IMG('mustard-honey'), season: 'Winter', description: 'Small-batch honey gathered from mustard blooms.' },
+  { name: 'Fresh Farm Milk', category: 'Honey & Dairy', image: IMG('milk'), season: 'Year-round', description: 'Fresh milk collected from a local dairy farm.' },
+  { name: 'Turmeric', category: 'Spice', image: IMG('turmeric'), season: 'Winter', description: 'Earthy turmeric roots, freshly lifted and cleaned.' },
+  { name: 'Ginger', category: 'Spice', image: IMG('ginger'), season: 'Year-round', description: 'Fresh aromatic ginger roots from local growers.' },
   { name: 'Peach', category: 'Fruit', image: IMG('peach'), season: 'Summer', description: 'Soft, fragrant peaches gathered at peak ripeness.' },
   { name: 'Plum', category: 'Fruit', image: IMG('plum'), season: 'Summer', description: 'Juicy purple plums from a local orchard.' },
   { name: 'Cherry', category: 'Fruit', image: IMG('cherry'), season: 'Summer', description: 'Bright, sweet cherries picked in season.' },
@@ -62,6 +70,14 @@ export const SEED_BATCHES: SeedBatch[] = [
   b('hilsa-open', 'Hilsa', 'operatorB', 'Chandpur', 'Chandpur river hilsa, day catch', 'open', 3, 120, 1400, 2, 120),
   b('honey-open', 'Sundarbans Honey', 'operatorA', 'Khulna', 'Sundarbans wild khalisha honey', 'open', 45, 80, 900, 1),
   b('chilli-open', 'Green Chilli', 'operatorB', 'Bogura', 'Bogura green chilli, extra hot', 'open', 6, 200, 110),
+  b('chinigura-open', 'Chinigura Rice', 'operatorA', 'Naogaon', 'Naogaon fragrant Chinigura rice', 'open', 18, 420, 95, 10),
+  b('kalijira-open', 'Kalijira Rice', 'operatorB', 'Dinajpur', 'Dinajpur small-grain Kalijira rice', 'open', 24, 360, 110, 10),
+  b('rui-open', 'Rui', 'operatorB', 'Mymensingh', 'Mymensingh fresh pond-raised Rui', 'open', 4, 90, 420, 2, 100),
+  b('pabda-open', 'Pabda', 'operatorA', 'Chandpur', 'Chandpur river Pabda catch', 'open', 6, 70, 680, 2, 100),
+  b('mustard-honey-open', 'Mustard Flower Honey', 'operatorA', 'Kushtia', 'Kushtia mustard-flower honey, small batch', 'open', 16, 65, 780, 1),
+  b('farm-milk-open', 'Fresh Farm Milk', 'operatorB', 'Gazipur', 'Gazipur fresh farm milk, morning collection', 'open', 2, 100, 120, 1),
+  b('turmeric-open', 'Turmeric', 'operatorA', 'Rangpur', 'Rangpur fresh turmeric roots', 'open', 12, 150, 160, 2),
+  b('ginger-open', 'Ginger', 'operatorB', 'Bogura', 'Bogura aromatic ginger roots', 'open', 9, 130, 190, 2),
   b('peach-open', 'Peach', 'operatorA', 'Rajshahi', 'Rajshahi orchard peaches, soft and fragrant', 'open', 9, 140, 190),
   b('plum-open', 'Plum', 'operatorB', 'Natore', 'Natore purple plums, orchard picked', 'open', 11, 170, 155),
   b('cherry-open', 'Cherry', 'operatorA', 'Rangpur', 'Rangpur garden cherries, picked in season', 'open', 13, 90, 240),
@@ -88,6 +104,11 @@ export const SEED_BATCHES: SeedBatch[] = [
   b('brinjal-delivered', 'Brinjal', 'operatorB', 'Bogura', 'Brinjal lot delivered last week', 'delivered', -7, 120, 42),
   b('rice-cancelled', 'Miniket Rice', 'operatorA', 'Naogaon', 'Rice lot (cancelled by farm)', 'cancelled', 14, 500, 70, 25),
 ];
+
+const ADDITIONAL_PRODUCT_NAMES = new Set(['Chinigura Rice', 'Kalijira Rice', 'Rui', 'Pabda', 'Mustard Flower Honey', 'Fresh Farm Milk', 'Turmeric', 'Ginger']);
+const ADDITIONAL_BATCH_KEYS = new Set(['chinigura-open', 'kalijira-open', 'rui-open', 'pabda-open', 'mustard-honey-open', 'farm-milk-open', 'turmeric-open', 'ginger-open']);
+export const ADDITIONAL_CROPS = SEED_CROPS.filter((crop) => ADDITIONAL_PRODUCT_NAMES.has(crop.name));
+export const ADDITIONAL_BATCHES = SEED_BATCHES.filter((batch) => ADDITIONAL_BATCH_KEYS.has(batch.key));
 
 export type SeedOrderKind = 'paid-confirmed' | 'paid-dispatched' | 'paid-delivered' | 'pending' | 'failed' | 'refund-batch-cancelled';
 export interface SeedOrder { batch: string; buyer: 'buyerA' | 'buyerB'; qty: number; kind: SeedOrderKind }

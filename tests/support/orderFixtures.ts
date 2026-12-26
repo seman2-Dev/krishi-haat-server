@@ -18,8 +18,8 @@ export async function orderWorld(over: Record<string, string> = {}, now?: () => 
     })).body.batch as { id: string };
   const batch = await mkBatch();
   const place = (who: Actors[keyof Actors] | null, body: unknown) => request(t.app).post('/api/orders').set(who ? bearer(who) : {}).send(body as object);
-  const callback = (path: 'success' | 'fail' | 'cancel' | 'ipn', form: Record<string, string>) => request(t.app).post(`/api/payment/${path}`).type('form').send(form);
-  return { t, a, crop, batch, mkBatch, place, callback };
+  const webhook = (event: unknown, signature = 'test-signature') => request(t.app).post('/api/payment/webhook').set('Content-Type', 'application/json').set('stripe-signature', signature).send(JSON.stringify(event));
+  return { t, a, crop, batch, mkBatch, place, webhook };
 }
 export type World = Awaited<ReturnType<typeof orderWorld>>;
 export type { TestApp };

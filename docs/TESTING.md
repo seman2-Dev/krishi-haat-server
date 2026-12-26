@@ -5,7 +5,7 @@ Every result is labelled with ONE of these levels. A claim is never promoted wit
 | Level | Meaning | Examples in this repo (Phase 1) |
 |---|---|---|
 | **LOCAL-VERIFIED** | Ran here in the cloud workspace, real code, no network services | `npm run typecheck`, `lint`, pure-logic unit tests (env, dates, pricing, models validation, jose token verification), `build` |
-| **MOCKED** | Passes against a mock/stub of an external service | none yet (SSLCommerz/Gemini mocks arrive in Phases 7-8) |
+| **MOCKED** | Passes against a mock/stub of an external service | Stripe Checkout/webhook client and Gemini |
 | **EXTERNALLY-VERIFIED** | Ran against the real service/CI and the output was shown | none yet |
 | **LOCAL-RUNTIME (stand-in)** | Real library code running here, but on a stand-in for the real dependency | BetterAuth hooks/JWT/bearer/cookies on BetterAuth's **in-memory** adapter (`tests/unit/auth.runtime.test.ts`, `middlewares.test.ts`, `users.me.test.ts`, `bootstrapAdmin.test.ts`) |
 | **WRITTEN, UNVERIFIED** | Test exists but has not run anywhere with its real dependency | `tests/integration/*` (real MongoDB replica set: BetterAuth Mongo adapter, ObjectId compatibility, `users` mapping, cookies, transactions) |
@@ -45,16 +45,16 @@ The auth runtime tests pass here, but on BetterAuth's in-memory adapter. The Mon
 - **How to verify after pushing:** push all branches, open the Actions tab, run "CI"; the `Integration tests` step must show 0 skipped. Paste that output back; only then can the Mongo-dependent rows become ✅.
 
 ## Phase 5 additions (four separate evidence classes)
-1. **Unit/HTTP (LOCAL, in-memory repositories):** `orders.api.test.ts` (25), `payment.callbacks.test.ts` (28), `payment.logic.test.ts` + `sslcommerz.client.test.ts` (34), `inventory.guard.test.ts` (3).
-2. **Mocked SSLCommerz:** the client tests mock `fetch`; the callback tests use `tests/support/fakeOrders.ts createMockGateway()`. They prove request shape and decision logic only.
+1. **Unit/HTTP (LOCAL, in-memory repositories):** `orders.api.test.ts`, `payment.callbacks.test.ts`, `stripe.client.test.ts`, `inventory.guard.test.ts`.
+2. **Mocked Stripe:** tests inject a fake Stripe SDK and signed-event verifier, and use in-memory repositories. They prove session request shape, webhook signature handling, settlement decisions and idempotency only.
 3. **Real MongoDB integration (WRITTEN, UNVERIFIED, skipped locally):** `tests/integration/orders.mongo.integration.test.ts` (17): unique indexes, atomic conditional stock update, 20 parallel duplicate callbacks, 12 buyers racing for the last 30 kg, cancel-vs-pay race, transaction rollback, concurrent retries. The in-memory fakes are **not** evidence for any of these (JavaScript is single-threaded). No stand-in (mingo) is used for orders.
-4. **External SSLCommerz sandbox (PENDING, needs you):** nothing has run against the real gateway.
+4. **External Stripe test mode (PENDING, needs an eligible Stripe account):** nothing has run against Stripe's real API.
 
-**How to verify after pushing:** CI (`.github/workflows/ci.yml`) already starts a mongo:7 replica set and runs `npm run test:integration`; the step must report 0 skipped and 0 failed. For the sandbox: create a free SSLCommerz sandbox store, set `SSLCOMMERZ_STORE_ID`, `SSLCOMMERZ_STORE_PASSWORD`, `SSLCOMMERZ_IS_LIVE=false` and a public `SERVER_PUBLIC_URL` **only in your host's dashboard / local .env** (never in chat or git), place an order, pay with the sandbox test card, and paste the resulting order + payment JSON (no credentials).
+**How to verify after pushing:** CI (`.github/workflows/ci.yml`) already starts a mongo:7 replica set and runs `npm run test:integration`; the step must report 0 skipped and 0 failed. For Stripe test mode, configure `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in server environment settings, add `POST /api/payment/webhook` to Stripe's webhook destinations, and exercise a test Checkout Session. Keep the keys out of chat and git.
 
 ## Final completion additions
 - **F-1 (boot crash) fixed and guarded:** `scripts/boot-check.mjs --import-only` imports every compiled module (runs locally, passes); the full mode spawns `node dist/server.js`, checks `/api/health` and clean SIGTERM exit and needs `MONGODB_URI` (CI runs it against the replica set; **not run locally: no mongod here**). Regression unit test `tests/unit/esmInterop.test.ts`.
 - **LOCAL:** `stats.api` (buyer/operator/admin stats, ownership scoping), `ai.api` (privacy refusal without a model call, validation, rate limits, hallucinated ids dropped, kill switch, safe errors; **mock Gemini only**), `upload.profile` (magic-byte sniffing, size cap, profileComplete), `seedData` (demo plan consistency).
 - **Flaky test root-caused, not re-run:** `tokenVerifier` "re-fetches the JWKS once on an unknown kid" depended on a same-millisecond boundary (`>` vs `>=` in the refresh throttle); fixed in `src/auth/tokenVerifier.ts`. Three consecutive full runs passed.
 - **Totals (2026-12-22): 320 unit tests pass (26 files)**; MongoDB integration tests remain WRITTEN, UNVERIFIED until the user's CI run.
-- **Still PENDING (need your accounts):** MongoDB replica-set tests and concurrency suite (CI), BetterAuth on Mongo, Google login, SSLCommerz sandbox, real Gemini, real ImgBB, Vercel POC.
+- **Still PENDING (need your accounts):** MongoDB replica-set tests and concurrency suite (CI), BetterAuth on Mongo, Google login, Stripe test mode, real Gemini, real ImgBB, Vercel POC.
