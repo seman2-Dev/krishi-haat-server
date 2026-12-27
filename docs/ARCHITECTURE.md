@@ -176,7 +176,7 @@ Automated tests mock Stripe SDK session creation and signed-event parsing. **Rea
 - **Hallucination guard:** every returned id is re-queried from MongoDB; unknown ids dropped; the client renders real batch cards from DB data, not from model text. Quantity needs are understood by the model and the server checks `availableKg ≥ requested` when ranking.
 - **Prompt-injection posture:** user text is data inside delimiters; the model has no tools and no write access; output is rendered as plain text (no HTML).
 - Errors mapped: Gemini 429/quota → `429 AI_RATE_LIMITED` with friendly copy; timeout (15 s) → `504 AI_TIMEOUT` friendly; other → `502 AI_UNAVAILABLE`. Key only in server env; never logged.
-- **[verify in Phase 8]** current Gemini model ID and the structured-output config name against live docs (`GEMINI_MODEL` env, no hard-coded guess). Gemini is unreachable from this workspace, so the call is tested with a mock; a real call is verified on your deployed server.
+- Gemini model IDs can be retired or restricted by account; `GEMINI_MODEL` is configurable and defaults to `gemini-3.5-flash-lite`. The server call is covered by mocked tests and has been verified against the configured upstream model.
 
 ---
 

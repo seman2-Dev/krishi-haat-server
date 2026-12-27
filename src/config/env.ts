@@ -38,7 +38,7 @@ const schema = z
     STRIPE_WEBHOOK_SECRET: optionalString,
     /** Gemini (server-only). Without a key the AI endpoints answer 503 AI_DISABLED; model id is configurable because model names change. */
     GEMINI_API_KEY: optionalString,
-    GEMINI_MODEL: z.string().min(1).default('gemini-2.5-flash'),
+    GEMINI_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
     AI_PUBLIC_ENABLED: z.enum(['true', 'false']).default('true'),
     /** ImgBB (server-only) for POST /api/uploads/image. */
     IMGBB_API_KEY: optionalString,

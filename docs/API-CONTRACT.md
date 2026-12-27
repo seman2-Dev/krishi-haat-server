@@ -280,6 +280,6 @@ Contract status stays **`draft`**: `GET /api/user/stats`, operator/admin stats, 
 
 **Uploads.** `POST /api/uploads/image` (`verifyToken, verifyAccount`: any signed-in account; rate-limited), multipart field `image`, ≤ 2 MB, real type sniffed from magic bytes (jpeg/png/webp), forwarded to ImgBB with the key kept server-side → `{ success, url }`. `503 UPLOAD_NOT_CONFIGURED` when `IMGBB_API_KEY` is unset.
 
-**AI** is implemented exactly as section 9. Env: `GEMINI_API_KEY`, `GEMINI_MODEL` (default `gemini-2.5-flash`; **confirm the model id in your Google AI Studio account**), `AI_PUBLIC_ENABLED`.
+**AI** is implemented exactly as section 9. Env: `GEMINI_API_KEY`, `GEMINI_MODEL` (default `gemini-3.5-flash-lite`), `AI_PUBLIC_ENABLED`.
 
 **Seed.** `npm run seed` (see README) creates demo data; it is a dev/demo tool, not an API.
